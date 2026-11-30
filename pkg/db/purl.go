@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/package-url/packageurl-go"
@@ -20,6 +21,84 @@ type PurlEntry struct {
 	Purl            []string                `json:"purl"`
 	CVEs            []string                `json:"cves"`
 	Vulnerabilities []sdk.PurlVulnerability `json:"vulnerabilities"`
+}
+
+// purlKeyColumn holds each row's package identity (see purlKey), so a lookup
+// is an index seek instead of a LIKE across every row's purl array.
+const purlKeyColumn = "purl_key"
+
+// purlKey identifies a package independent of version, qualifiers and
+// subpath. Lowercased because the LIKE matching it narrows is
+// case-insensitive.
+func purlKey(instance packageurl.PackageURL) string {
+	return strings.ToLower(packageurl.PackageURL{
+		Type:      instance.Type,
+		Namespace: instance.Namespace,
+		Name:      instance.Name,
+	}.String())
+}
+
+// purlKeyFromJSON derives a row's key from the first parseable entry of its
+// purl array. Every purl in a row names the same package; they differ only in
+// qualifiers (e.g. arch and distro in OS indices).
+func purlKeyFromJSON(raw json.RawMessage) interface{} {
+	var purls []string
+	if json.Unmarshal(raw, &purls) != nil {
+		return nil
+	}
+	for _, p := range purls {
+		if instance, err := packageurl.FromString(p); err == nil {
+			return purlKey(instance)
+		}
+	}
+	return nil
+}
+
+// keyedTables caches, per table, whether it was built with purlKeyColumn.
+var (
+	keyedTablesMu sync.Mutex
+	keyedTables   = map[string]bool{}
+)
+
+func hasPurlKey(db *sql.DB, tableName string) (bool, error) {
+	keyedTablesMu.Lock()
+	defer keyedTablesMu.Unlock()
+
+	if keyed, ok := keyedTables[tableName]; ok {
+		return keyed, nil
+	}
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, tableName, purlKeyColumn).Scan(&n); err != nil {
+		return false, fmt.Errorf("failed to inspect table %s: %w", tableName, err)
+	}
+	keyedTables[tableName] = n > 0
+	return n > 0, nil
+}
+
+// forgetLayout drops the cached layout of a table that has just been rebuilt.
+func forgetLayout(tableName string) {
+	keyedTablesMu.Lock()
+	defer keyedTablesMu.Unlock()
+	delete(keyedTables, tableName)
+}
+
+// queryPurlRows returns the rows for instance's package whose purl array
+// matches pattern.
+func queryPurlRows(db *sql.DB, tableName string, instance packageurl.PackageURL, pattern string) (*sql.Rows, error) {
+	keyed, err := hasPurlKey(db, tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	if !keyed {
+		// Built by an older CLI, so there is no key to seek on and this reads
+		// the whole table. The next `offline sync` rebuilds it.
+		query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE purl LIKE ?", tableName)
+		return db.Query(query, pattern)
+	}
+
+	query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE %s = ? AND purl LIKE ?", tableName, purlKeyColumn)
+	return db.Query(query, purlKey(instance), pattern)
 }
 
 func PURLSearch(indexName string, instance packageurl.PackageURL) ([]PurlEntry, *Stats, error) {
@@ -50,7 +129,6 @@ func purlSearchExact(indexName string, instance packageurl.PackageURL) ([]PurlEn
 	}
 
 	tableName := strings.ReplaceAll(indexName, "-", "_")
-	query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE purl LIKE ?", tableName)
 
 	searchPURL := packageurl.PackageURL{
 		Type:      instance.Type,
@@ -68,7 +146,7 @@ func purlSearchExact(indexName string, instance packageurl.PackageURL) ([]PurlEn
 		pattern = `%"` + searchPURL + `@%"%`
 	}
 
-	rows, err := db.Query(query, pattern)
+	rows, err := queryPurlRows(db, tableName, instance, pattern)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to execute query: %w", err)
 	}
@@ -107,7 +185,6 @@ func purlSearchOS(indexName string, instance packageurl.PackageURL) ([]PurlEntry
 	}
 
 	tableName := strings.ReplaceAll(indexName, "-", "_")
-	query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE purl LIKE ?", tableName)
 
 	// Match every advisory row for the package, regardless of version, e.g.
 	// "pkg:apk/alpine/busybox@%".
@@ -118,7 +195,7 @@ func purlSearchOS(indexName string, instance packageurl.PackageURL) ([]PurlEntry
 		Subpath:   instance.Subpath,
 	}.String()
 
-	rows, err := db.Query(query, "%"+searchPrefix+"@%")
+	rows, err := queryPurlRows(db, tableName, instance, "%"+searchPrefix+"@%")
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to execute query: %w", err)
 	}

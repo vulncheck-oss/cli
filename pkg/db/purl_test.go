@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -38,9 +40,7 @@ func setupPurlTable(t *testing.T) {
 	}
 
 	// Insert test data with all required values
-	_, err = testDB.Exec(`INSERT INTO npm (
-		name, version, purl, licenses, cves, vulnerabilities
-	) VALUES (?, ?, ?, ?, ?, ?)`,
+	_, err = insertPurlRow("npm",
 		"express", "4.17.1",
 		`["pkg:npm/express@4.17.1"]`, // purl json array
 		`["MIT"]`,                    // licenses json array
@@ -52,9 +52,7 @@ func setupPurlTable(t *testing.T) {
 	}
 
 	// Insert a second test record with a different version that's already fixed
-	_, err = testDB.Exec(`INSERT INTO npm (
-		name, version, purl, licenses, cves, vulnerabilities
-	) VALUES (?, ?, ?, ?, ?, ?)`,
+	_, err = insertPurlRow("npm",
 		"express", "4.18.0",
 		`["pkg:npm/express@4.18.0"]`, // purl json array
 		`["MIT"]`,                    // licenses json array
@@ -66,10 +64,19 @@ func setupPurlTable(t *testing.T) {
 	}
 }
 
+// insertPurlRow inserts a row of name, version, purl, licenses, cves and
+// vulnerabilities, deriving purl_key from the purl array as an import would.
+func insertPurlRow(table, name, version, purl, licenses, cves, vulns string) (sql.Result, error) {
+	return testDB.Exec(
+		`INSERT INTO `+table+` (name, version, purl, licenses, cves, vulnerabilities, purl_key) VALUES (?,?,?,?,?,?,?)`,
+		name, version, purl, licenses, cves, vulns, purlKeyFromJSON(json.RawMessage(purl)),
+	)
+}
+
 // setupPurlAmbiguousVersions inserts two rows whose stored PURLs share a
 // version prefix - exercising the substring LIKE risk in purlSearchExact.
 func setupPurlAmbiguousVersions(t *testing.T) {
-	if _, err := testDB.Exec(`INSERT INTO npm (name, version, purl, licenses, cves, vulnerabilities) VALUES (?,?,?,?,?,?)`,
+	if _, err := insertPurlRow("npm",
 		"foo", "1.0.1",
 		`["pkg:npm/foo@1.0.1"]`,
 		`[]`,
@@ -78,7 +85,7 @@ func setupPurlAmbiguousVersions(t *testing.T) {
 	); err != nil {
 		t.Fatalf("insert foo@1.0.1: %v", err)
 	}
-	if _, err := testDB.Exec(`INSERT INTO npm (name, version, purl, licenses, cves, vulnerabilities) VALUES (?,?,?,?,?,?)`,
+	if _, err := insertPurlRow("npm",
 		"foo", "1.0.10",
 		`["pkg:npm/foo@1.0.10"]`,
 		`[]`,
@@ -241,8 +248,8 @@ func setupAlpinePurlsTable(t *testing.T) {
 		},
 	}
 	for _, r := range rows {
-		if _, err := testDB.Exec(
-			`INSERT INTO alpine_purls (name, version, purl, licenses, cves, vulnerabilities) VALUES (?,?,?,?,?,?)`,
+		if _, err := insertPurlRow(
+			"alpine_purls",
 			"musl", "1.1.22", r.purl, `[]`, r.cves, r.vulns,
 		); err != nil {
 			t.Fatalf("failed to insert alpine test data: %v", err)
@@ -343,4 +350,31 @@ func mustParsePurl(s string) packageurl.PackageURL {
 		panic("Invalid PURL string: " + s)
 	}
 	return purl
+}
+
+// TestPURLSearchLegacyTable covers a table synced by an older CLI, before
+// purl_key existed. Lookups must keep working, by a full scan, until the next
+// sync rebuilds it.
+func TestPURLSearchLegacyTable(t *testing.T) {
+	if _, err := testDB.Exec(`CREATE TABLE hackage (name TEXT NOT NULL, version TEXT NOT NULL, purl TEXT NOT NULL, licenses TEXT, cves TEXT, vulnerabilities TEXT)`); err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testDB.Exec(`DROP TABLE IF EXISTS hackage`)
+		forgetLayout("hackage")
+	})
+	if _, err := testDB.Exec(`INSERT INTO hackage VALUES (?,?,?,?,?,?)`,
+		"aeson", "0.3.2.8", `["pkg:hackage/aeson@0.3.2.8"]`, `[]`, `["CVE-2099-0004"]`,
+		`[{"detection":"CVE-2099-0004","fixed_version":"0.4"}]`,
+	); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	results, _, err := PURLSearch("hackage", mustParsePurl("pkg:hackage/aeson@0.3.2.8"))
+	if err != nil {
+		t.Fatalf("PURLSearch: %v", err)
+	}
+	if len(results) != 1 || len(results[0].Vulnerabilities) != 1 {
+		t.Errorf("expected the legacy row to be found, got %+v", results)
+	}
 }
