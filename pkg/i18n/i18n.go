@@ -118,6 +118,7 @@ type Copy struct {
 	PurlVulnFound           string
 	PurlVulnsFound          string
 	PurlErrorSchemeRequired string
+	PurlMalicious           string
 
 	RuleShort                 string
 	RuleErrorRequired         string
@@ -149,6 +150,7 @@ type Copy struct {
 	ScanScanPurlEndPartial      string
 	ScanUnprocessed             string
 	ScanUnprocessedMore         string
+	ScanMalicious               string
 	ScanScanPurlEndOffline      string
 	ScanExtractCpeStart         string
 	ScanExtractCpeEnd           string
@@ -322,6 +324,7 @@ var En = Copy{
 	PurlNoVulns:    "No Vulnerabilities were found for purl %s",
 	PurlVulnFound:  "1 Vulnerability were found for purl %s",
 	PurlVulnsFound: "%d Vulnerabilities were found for purl %s",
+	PurlMalicious:  "purl %s is flagged as malicious (source: %s)",
 
 	RuleShort:                 "Look up a specified rule for Initial Access Intelligence",
 	RuleErrorRequired:         "rule name is required",
@@ -352,6 +355,7 @@ var En = Copy{
 	ScanScanPurlEndPartial:      "Scanning PURLs: %d vulns found in %d of %d packages",
 	ScanUnprocessed:             "%d of %d components could not be assessed and are not counted above:",
 	ScanUnprocessedMore:         "  ...and %d more (see the scan output file for the full list)",
+	ScanMalicious:               "Components flagged as malicious (%d):",
 	ScanScanPurlEndOffline:      "[OFFLINE] Scanning PURLs: %d vulns found in %d packages",
 
 	ScanScanCpeStartOffline:    "[OFFLINE] Scanning CPEs",

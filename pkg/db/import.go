@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/packages"
+	"github.com/vulncheck-oss/cli/pkg/sdk"
 )
 
 const maxInsertSize int64 = 25_000_000 // 25MB - Conservative but performant
@@ -332,8 +333,9 @@ func processEntry(entry map[string]json.RawMessage, schema *Schema) ([]interface
 		}
 	}
 
-	// Package-manager indices only keep packages with CVEs.
-	if schema.Name == "purl PM" && !hasElements(entry["cves"]) {
+	// Package-manager indices only keep packages worth reporting: those with
+	// CVEs, and malicious ones, which rarely have a CVE at all.
+	if schema.Name == "purl PM" && !hasElements(entry["cves"]) && !isMalicious(entry["research_attributes"]) {
 		return nil, errSkipEntry
 	}
 
@@ -391,6 +393,14 @@ func processEntry(entry map[string]json.RawMessage, schema *Schema) ([]interface
 func hasElements(raw json.RawMessage) bool {
 	var arr []json.RawMessage
 	return json.Unmarshal(raw, &arr) == nil && len(arr) > 0
+}
+
+func isMalicious(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var attrs sdk.PurlResearchAttributes
+	return json.Unmarshal(raw, &attrs) == nil && attrs.IsMalicious
 }
 
 func firstDescription(raw json.RawMessage) (string, bool) {

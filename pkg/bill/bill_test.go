@@ -597,10 +597,11 @@ func TestGetBatchVulns(t *testing.T) {
 				`"vulnerabilities":[{"detection":"CVE-2018-20301","fixed_version":"0.5.2"}]}]}`)
 		})
 
-		vulns, unprocessed, err := GetBatchVulns(context.Background(), []models.PurlDetail{
+		result, err := GetBatchVulns(context.Background(), []models.PurlDetail{
 			{Purl: "pkg:hex/coherence@0.1.2"},
 			{Purl: "pkg:generic/openssl@1.1.1"},
 		}, noProgress)
+		vulns, unprocessed := result.Vulnerabilities, result.Unprocessed
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -634,7 +635,8 @@ func TestGetBatchVulns(t *testing.T) {
 			purls = append(purls, models.PurlDetail{Purl: fmt.Sprintf("pkg:npm/pkg-%d@1.0.0", i)})
 		}
 
-		vulns, unprocessed, err := GetBatchVulns(context.Background(), purls, noProgress)
+		result, err := GetBatchVulns(context.Background(), purls, noProgress)
+		vulns, unprocessed := result.Vulnerabilities, result.Unprocessed
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -658,8 +660,9 @@ func TestGetBatchVulns(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"_meta":{"total_documents":0},"data":[]}`)
 		})
 
-		vulns, unprocessed, err := GetBatchVulns(context.Background(),
+		result, err := GetBatchVulns(context.Background(),
 			[]models.PurlDetail{{Purl: "pkg:hex/coherence@0.1.2"}}, noProgress)
+		vulns, unprocessed := result.Vulnerabilities, result.Unprocessed
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -668,6 +671,40 @@ func TestGetBatchVulns(t *testing.T) {
 		}
 		if len(unprocessed) != 0 {
 			t.Errorf("expected nothing unprocessed, got %+v", unprocessed)
+		}
+	})
+
+	// A malicious package usually has no CVE, so it must be reported even when
+	// it contributes no findings.
+	t.Run("reports malicious components", func(t *testing.T) {
+		pointAtStub(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, `{"_meta":{"total_documents":2,"total_submitted":2},"data":[`+
+				`{"purl":"pkg:npm/%40ctrl/tinycolor@4.1.1","purl_struct":{"name":"tinycolor","version":"4.1.1"},`+
+				`"cves":[],"vulnerabilities":[],"research_attributes":{"is_malicious":true,`+
+				`"malicious_source":"https://example.test/MAL-2025-47141.json"}},`+
+				`{"purl":"pkg:hex/coherence@0.1.2","purl_struct":{"name":"coherence","version":"0.1.2"},`+
+				`"vulnerabilities":[{"detection":"CVE-2018-20301","fixed_version":"0.5.2"}],`+
+				`"research_attributes":{"eol":true}}]}`)
+		})
+
+		result, err := GetBatchVulns(context.Background(), []models.PurlDetail{
+			{Purl: "pkg:npm/%40ctrl/tinycolor@4.1.1"},
+			{Purl: "pkg:hex/coherence@0.1.2"},
+		}, noProgress)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []models.MaliciousComponent{{
+			Purl:    "pkg:npm/%40ctrl/tinycolor@4.1.1",
+			Name:    "tinycolor",
+			Version: "4.1.1",
+			Source:  "https://example.test/MAL-2025-47141.json",
+		}}
+		if !reflect.DeepEqual(result.Malicious, want) {
+			t.Errorf("malicious: got %+v, want %+v", result.Malicious, want)
+		}
+		if len(result.Vulnerabilities) != 1 {
+			t.Errorf("expected the CVE finding to survive, got %+v", result.Vulnerabilities)
 		}
 	})
 }

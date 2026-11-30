@@ -144,7 +144,8 @@ func TestTaskDownloadDirectoryCreationWithExistingPath(t *testing.T) {
 func TestIndexInfo_Outdated(t *testing.T) {
 	assert.True(t, (&IndexInfo{Name: "npm"}).Outdated(), "npm synced before schema versions were recorded")
 	assert.True(t, (&IndexInfo{Name: "alpine-purls"}).Outdated())
-	assert.False(t, (&IndexInfo{Name: "npm", SchemaVersion: 1}).Outdated())
+	assert.True(t, (&IndexInfo{Name: "npm", SchemaVersion: 1}).Outdated(), "npm synced before research_attributes was kept")
+	assert.False(t, (&IndexInfo{Name: "npm", SchemaVersion: 2}).Outdated())
 	assert.False(t, (&IndexInfo{Name: "vulncheck-kev"}).Outdated(), "layout unchanged, no rebuild")
 	assert.False(t, (&IndexInfo{Name: "vulncheck-nvd2"}).Outdated(), "layout unchanged, no rebuild")
 }

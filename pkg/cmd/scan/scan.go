@@ -29,6 +29,7 @@ type scanEnvelope struct {
 	SbomOnly        bool                               `json:"sbom_only,omitempty"`
 	SbomOutputFile  string                             `json:"sbom_output_file,omitempty"`
 	Unprocessed     []models.UnprocessedComponent      `json:"unprocessed,omitempty"`
+	Malicious       []models.MaliciousComponent        `json:"malicious,omitempty"`
 }
 
 type Options struct {
@@ -96,6 +97,9 @@ func Command() *cobra.Command {
 			// absent from vulns entirely, so without reporting them a partial
 			// scan is indistinguishable from a clean one.
 			var unprocessed []models.UnprocessedComponent
+			// malicious holds components VulnCheck research flags as malicious.
+			// They rarely carry a CVE, so they are reported on their own.
+			var malicious []models.MaliciousComponent
 			// metaAvailable tracks whether the vulncheck-nvd2 index was
 			// usable. When --offline-meta is requested but the index is
 			// missing (with --warn-on-index), we still surface the CVEs
@@ -200,7 +204,6 @@ func Command() *cobra.Command {
 									return err
 								}
 
-								purlVulns = []models.ScanResultVulnerabilities{}
 								results, err := bill.GetOfflineVulns(indices, purls, func(cur int, total int) {
 									t.Title = fmt.Sprintf(i18n.C.ScanScanPurlProgressOffline, cur, total)
 									t.Progress(cur, total)
@@ -208,13 +211,15 @@ func Command() *cobra.Command {
 								if err != nil {
 									return err
 								}
-								purlVulns = results
+								purlVulns = results.Vulnerabilities
+								malicious = results.Malicious
 								t.Title = fmt.Sprintf(i18n.C.ScanScanPurlEndOffline, len(purlVulns), len(purls))
 								vulns = append(cpeVulns, purlVulns...)
 								bill.SortResults(vulns)
 								result = models.ScanResult{
 									Vulnerabilities: vulns,
 									Unprocessed:     unprocessed,
+									Malicious:       malicious,
 								}
 								return nil
 							},
@@ -240,6 +245,7 @@ func Command() *cobra.Command {
 									result = models.ScanResult{
 										Vulnerabilities: vulns,
 										Unprocessed:     unprocessed,
+										Malicious:       malicious,
 									}
 									return nil
 								},
@@ -251,16 +257,16 @@ func Command() *cobra.Command {
 						{
 							Title: i18n.C.ScanScanPurlStart,
 							Task: func(t *taskin.Task) error {
-								purlVulns = []models.ScanResultVulnerabilities{}
-								results, skipped, err := bill.GetBatchVulns(ctx, purls, func(cur int, total int) {
+								results, err := bill.GetBatchVulns(ctx, purls, func(cur int, total int) {
 									t.Title = fmt.Sprintf(i18n.C.ScanScanPurlProgress, cur, total)
 									t.Progress(cur, total)
 								})
 								if err != nil {
 									return err
 								}
-								purlVulns = results
-								unprocessed = skipped
+								purlVulns = results.Vulnerabilities
+								unprocessed = results.Unprocessed
+								malicious = results.Malicious
 								t.Title = fmt.Sprintf(i18n.C.ScanScanPurlEnd, len(purlVulns), len(purls))
 								if len(unprocessed) > 0 {
 									t.Title = fmt.Sprintf(i18n.C.ScanScanPurlEndPartial,
@@ -282,6 +288,7 @@ func Command() *cobra.Command {
 								result = models.ScanResult{
 									Vulnerabilities: vulns,
 									Unprocessed:     unprocessed,
+									Malicious:       malicious,
 								}
 								return nil
 							},
@@ -361,6 +368,7 @@ func Command() *cobra.Command {
 					SchemaVersion:   output.SchemaVersion,
 					Vulnerabilities: result.Vulnerabilities,
 					Unprocessed:     result.Unprocessed,
+					Malicious:       result.Malicious,
 				})
 			}
 
@@ -375,6 +383,19 @@ func Command() *cobra.Command {
 				}
 				if opts.OfflineMeta && !metaAvailable {
 					r.Info("%s", i18n.C.ScanVulnOfflineMetaUnavailable)
+				}
+			}
+
+			// A malicious package is a finding in its own right, usually without a
+			// CVE, so it is listed in full whatever else the scan found.
+			if len(result.Malicious) > 0 {
+				r.Warn(i18n.C.ScanMalicious, len(result.Malicious))
+				for _, item := range result.Malicious {
+					if item.Source != "" {
+						r.Warn("  %s (%s)", item.Purl, item.Source)
+					} else {
+						r.Warn("  %s", item.Purl)
+					}
 				}
 			}
 

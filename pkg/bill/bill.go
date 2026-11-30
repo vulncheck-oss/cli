@@ -430,14 +430,14 @@ func GetPURLDetail(sbm *sbom.SBOM, inputRefs []InputSbomRef) []models.PurlDetail
 	return purls
 }
 
-// GetBatchVulns looks up every purl and also returns the components the API
-// could not assess. Those never appear in the findings, so a caller that
-// ignores the second return cannot tell a partial scan from a clean one.
-func GetBatchVulns(ctx context.Context, purls []models.PurlDetail, iterator func(cur int, total int)) ([]models.ScanResultVulnerabilities, []models.UnprocessedComponent, error) {
+// GetBatchVulns looks up every purl. Alongside the findings it reports the
+// components the API could not assess and those flagged as malicious. Neither
+// appears among the findings, so a caller that ignores them cannot tell a
+// partial or compromised scan from a clean one.
+func GetBatchVulns(ctx context.Context, purls []models.PurlDetail, iterator func(cur int, total int)) (models.ScanResult, error) {
 	const batchSize = 100
 
-	var vulns []models.ScanResultVulnerabilities
-	var unprocessed []models.UnprocessedComponent
+	var result models.ScanResult
 
 	purlStrings := make([]string, 0, len(purls))
 	for _, purl := range purls {
@@ -453,12 +453,20 @@ func GetBatchVulns(ctx context.Context, purls []models.PurlDetail, iterator func
 
 		response, err := session.ConnectWithContext(ctx, config.Token()).GetPurls(batch)
 		if err != nil {
-			return nil, nil, fmt.Errorf("error fetching purls %v: %w", batch, err)
+			return models.ScanResult{}, fmt.Errorf("error fetching purls %v: %w", batch, err)
 		}
 
 		for _, purlResponse := range response.PurlData {
+			if purlResponse.ResearchAttributes != nil && purlResponse.ResearchAttributes.IsMalicious {
+				result.Malicious = append(result.Malicious, models.MaliciousComponent{
+					Purl:    purlResponse.Purl,
+					Name:    purlResponse.PurlMeta.Name,
+					Version: purlResponse.PurlMeta.Version,
+					Source:  purlResponse.ResearchAttributes.MaliciousSource,
+				})
+			}
 			for _, vuln := range purlResponse.Vulnerabilities {
-				vulns = append(vulns, models.ScanResultVulnerabilities{
+				result.Vulnerabilities = append(result.Vulnerabilities, models.ScanResultVulnerabilities{
 					Name:          purlResponse.PurlMeta.Name,
 					Version:       purlResponse.PurlMeta.Version,
 					CVE:           vuln.Detection,
@@ -470,7 +478,7 @@ func GetBatchVulns(ctx context.Context, purls []models.PurlDetail, iterator func
 		// Empty against an API predating partial results, where an unusable purl
 		// failed the whole batch rather than being reported.
 		for _, item := range response.Meta.Unprocessed {
-			unprocessed = append(unprocessed, models.UnprocessedComponent{
+			result.Unprocessed = append(result.Unprocessed, models.UnprocessedComponent{
 				Purl:   item.Purl,
 				Reason: item.Reason,
 			})
@@ -479,12 +487,19 @@ func GetBatchVulns(ctx context.Context, purls []models.PurlDetail, iterator func
 		iterator(start, total)
 	}
 
-	SortResults(vulns)
-	slices.SortFunc(unprocessed, func(a, b models.UnprocessedComponent) int {
+	SortResults(result.Vulnerabilities)
+	slices.SortFunc(result.Unprocessed, func(a, b models.UnprocessedComponent) int {
 		return cmp.Compare(a.Purl, b.Purl)
 	})
+	sortMalicious(result.Malicious)
 
-	return vulns, unprocessed, nil
+	return result, nil
+}
+
+func sortMalicious(malicious []models.MaliciousComponent) {
+	slices.SortFunc(malicious, func(a, b models.MaliciousComponent) int {
+		return cmp.Compare(a.Purl, b.Purl)
+	})
 }
 
 // SortResults orders findings so output.json is stable between identical scans;
@@ -597,8 +612,11 @@ func GetOfflineCpeVulns(indices cache.InfoFile, cpes []string, iterator func(cur
 	return vulns, nil
 }
 
-func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator func(cur int, total int), warnOnly bool) ([]models.ScanResultVulnerabilities, error) {
-	var vulns []models.ScanResultVulnerabilities
+// GetOfflineVulns looks up every purl in the locally synced indices. Like
+// GetBatchVulns it reports components flagged as malicious alongside the
+// findings.
+func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator func(cur int, total int), warnOnly bool) (models.ScanResult, error) {
+	var result models.ScanResult
 
 	// With warnOnly a missing index is reported once, not once for every
 	// component that needed it.
@@ -609,7 +627,7 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 
 		instance, err := packageurl.FromString(purl.Purl)
 		if err != nil {
-			return nil, err
+			return models.ScanResult{}, err
 		}
 
 		indexName := packages.IndexFromInstance(instance)
@@ -617,7 +635,7 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 		indexAvailable, err := sync.EnsureIndexSync(indices, indexName, true)
 		if err != nil {
 			if !warnOnly {
-				return nil, err
+				return models.ScanResult{}, err
 			}
 			if !warned[indexName] {
 				warn("%s", err)
@@ -628,7 +646,7 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 
 		if !indexAvailable {
 			if !warnOnly {
-				return nil, fmt.Errorf("index %s is required to proceed", instance.Type)
+				return models.ScanResult{}, fmt.Errorf("index %s is required to proceed", instance.Type)
 			}
 			if !warned[indexName] {
 				warn("index %s is required to scan %s packages", indexName, instance.Type)
@@ -645,12 +663,20 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 
 		results, _, err := db.PURLSearch(index.Name, instance)
 		if err != nil {
-			return nil, err
+			return models.ScanResult{}, err
 		}
 
 		for _, purlEntry := range results {
+			if purlEntry.Malicious() {
+				result.Malicious = append(result.Malicious, models.MaliciousComponent{
+					Purl:    purl.Purl,
+					Name:    purlEntry.Name,
+					Version: purlEntry.Version,
+					Source:  purlEntry.ResearchAttributes.MaliciousSource,
+				})
+			}
 			for _, vuln := range purlEntry.Vulnerabilities {
-				vulns = append(vulns, models.ScanResultVulnerabilities{
+				result.Vulnerabilities = append(result.Vulnerabilities, models.ScanResultVulnerabilities{
 					Name:          purlEntry.Name,
 					Version:       purlEntry.Version,
 					CVE:           vuln.Detection,
@@ -661,7 +687,9 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 		}
 	}
 
-	return vulns, nil
+	sortMalicious(result.Malicious)
+
+	return result, nil
 }
 
 // warn reports a non-fatal problem on stderr, keeping stdout clean for --json.

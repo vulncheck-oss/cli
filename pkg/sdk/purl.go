@@ -20,9 +20,21 @@ type PurlVulnerability struct {
 	FixedVersion string `json:"fixed_version"`
 }
 
+// PurlResearchAttributes are VulnCheck research findings about the package
+// itself rather than a CVE, e.g. that the published artifact is malicious.
+type PurlResearchAttributes struct {
+	Abandoned       bool   `json:"abandoned,omitempty"`
+	Eol             bool   `json:"eol,omitempty"`
+	IsMalicious     bool   `json:"is_malicious,omitempty"`
+	MaliciousSource string `json:"malicious_source,omitempty"`
+	RepoHijackable  bool   `json:"repo_hijackable,omitempty"`
+	SquattedPackage string `json:"squatted_package,omitempty"`
+}
+
 type PurlData struct {
-	Cves            []string            `json:"cves"`
-	Vulnerabilities []PurlVulnerability `json:"vulnerabilities"`
+	Cves               []string                `json:"cves"`
+	Vulnerabilities    []PurlVulnerability     `json:"vulnerabilities"`
+	ResearchAttributes *PurlResearchAttributes `json:"research_attributes,omitempty"`
 }
 
 type PurlResponse struct {
@@ -36,10 +48,11 @@ type PurlResponse struct {
 }
 
 type BatchPurlData struct {
-	Purl            string              `json:"purl"`
-	PurlMeta        PurlMeta            `json:"purl_struct"`
-	Cves            []string            `json:"cves"`
-	Vulnerabilities []PurlVulnerability `json:"vulnerabilities"`
+	Purl               string                  `json:"purl"`
+	PurlMeta           PurlMeta                `json:"purl_struct"`
+	Cves               []string                `json:"cves"`
+	Vulnerabilities    []PurlVulnerability     `json:"vulnerabilities"`
+	ResearchAttributes *PurlResearchAttributes `json:"research_attributes,omitempty"`
 }
 
 // UnprocessedPurl is a purl the API could not look up. Reason is passed through

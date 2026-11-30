@@ -137,7 +137,7 @@ func TestPURLParity(t *testing.T) {
 
 			detail := []models.PurlDetail{{Purl: p}}
 
-			onlineVulns, unprocessed, err := bill.GetBatchVulns(ctx, detail, noopProgress)
+			onlineResult, err := bill.GetBatchVulns(ctx, detail, noopProgress)
 			if err != nil {
 				t.Fatalf("online lookup: %v", err)
 			}
@@ -145,16 +145,16 @@ func TestPURLParity(t *testing.T) {
 			// returns none either, so the CVE sets would agree trivially and the
 			// row would pass for the wrong reason. Skip rather than bank a false
 			// match.
-			if len(unprocessed) > 0 {
+			if unprocessed := onlineResult.Unprocessed; len(unprocessed) > 0 {
 				t.Skipf("API could not assess this purl: %s (%s)",
 					unprocessed[0].Purl, unprocessed[0].Reason)
 			}
-			offlineVulns, err := bill.GetOfflineVulns(indices, detail, noopProgress, false)
+			offlineResult, err := bill.GetOfflineVulns(indices, detail, noopProgress, false)
 			if err != nil {
 				t.Fatalf("offline lookup: %v", err)
 			}
 
-			online, offline := cveSet(onlineVulns), cveSet(offlineVulns)
+			online, offline := cveSet(onlineResult.Vulnerabilities), cveSet(offlineResult.Vulnerabilities)
 			missingOffline := diff(online, offline)
 			extraOffline := diff(offline, online)
 			if len(missingOffline) > 0 || len(extraOffline) > 0 {

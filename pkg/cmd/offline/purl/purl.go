@@ -10,6 +10,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/packages"
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/sync"
 	"github.com/vulncheck-oss/cli/pkg/db"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/sdk"
 	"github.com/vulncheck-oss/cli/pkg/ui"
 	"github.com/vulncheck-oss/cli/pkg/utils"
@@ -69,17 +70,32 @@ func Command() *cobra.Command {
 				return err
 			}
 
+			// Mirrors research_attributes on the online `purl` lookup.
+			var research *sdk.PurlResearchAttributes
+			for _, result := range results {
+				if result.ResearchAttributes != nil {
+					research = result.ResearchAttributes
+					break
+				}
+			}
+
 			if r.IsJSON() {
 				combinedOutput := struct {
-					Instance        packageurl.PackageURL   `json:"instance"`
-					Vulnerabilities []sdk.PurlVulnerability `json:"vulnerabilities"`
+					Instance           packageurl.PackageURL       `json:"instance"`
+					Vulnerabilities    []sdk.PurlVulnerability     `json:"vulnerabilities"`
+					ResearchAttributes *sdk.PurlResearchAttributes `json:"research_attributes,omitempty"`
 				}{
-					Instance: instance,
+					Instance:           instance,
+					ResearchAttributes: research,
 				}
 				for _, result := range results {
 					combinedOutput.Vulnerabilities = append(combinedOutput.Vulnerabilities, result.Vulnerabilities...)
 				}
 				return r.JSON(combinedOutput)
+			}
+
+			if research != nil && research.IsMalicious {
+				r.Warn(i18n.C.PurlMalicious, args[0], research.MaliciousSource)
 			}
 
 			vulnsFound := 0
