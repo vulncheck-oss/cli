@@ -79,7 +79,9 @@ var Schemas = []Schema{
 		Columns: []Column{
 			{Name: "name", Type: "TEXT", Index: false, NotNull: true},
 			{Name: "version", Type: "TEXT", Index: false, NotNull: true},
-			{Name: "purl", Type: "TEXT", Index: true, NotNull: true, IsJSON: true},
+			// Not indexed: it is only ever matched with LIKE '%...%', which no
+			// index can serve. Lookups seek on purl_key instead.
+			{Name: "purl", Type: "TEXT", Index: false, NotNull: true, IsJSON: true},
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
@@ -96,7 +98,9 @@ var Schemas = []Schema{
 		Columns: []Column{
 			{Name: "name", Type: "TEXT", Index: false, NotNull: true},
 			{Name: "version", Type: "TEXT", Index: false, NotNull: true},
-			{Name: "purl", Type: "TEXT", Index: true, NotNull: true, IsJSON: true},
+			// Not indexed: it is only ever matched with LIKE '%...%', which no
+			// index can serve. Lookups seek on purl_key instead.
+			{Name: "purl", Type: "TEXT", Index: false, NotNull: true, IsJSON: true},
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},

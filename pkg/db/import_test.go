@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -233,6 +234,25 @@ func TestImportIndexPurlPackages(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("expected the vulnerable package only, got %d rows", count)
+	}
+
+	// purl_key is the only index: purl is matched with LIKE '%...%', which
+	// can't use one, so an index on it would only cost import time and disk.
+	var indexes []string
+	rows, err := testDB.Query(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pub' ORDER BY name`)
+	if err != nil {
+		t.Fatalf("list indexes: %v", err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("scan index: %v", err)
+		}
+		indexes = append(indexes, name)
+	}
+	_ = rows.Close()
+	if want := []string{"idx_pub_purl_key"}; !reflect.DeepEqual(indexes, want) {
+		t.Errorf("indexes: got %v, want %v", indexes, want)
 	}
 
 	var key string
