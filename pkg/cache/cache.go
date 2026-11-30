@@ -12,6 +12,7 @@ import (
 	"github.com/fumeapp/taskin"
 	"github.com/vulncheck-oss/cli/internal/tasks"
 	"github.com/vulncheck-oss/cli/pkg/config"
+	"github.com/vulncheck-oss/cli/pkg/db"
 	"github.com/vulncheck-oss/cli/pkg/session"
 	"github.com/vulncheck-oss/cli/pkg/utils"
 	"gopkg.in/yaml.v3"
@@ -22,6 +23,16 @@ type IndexInfo struct {
 	LastSync    time.Time `yaml:"last_sync"`
 	Size        uint64    `yaml:"size"`         // Size in bytes
 	LastUpdated string    `yaml:"last_updated"` // From the server
+
+	// SchemaVersion is the table layout the index was imported with (see
+	// db.Schema.Version). Zero for indices synced before it was recorded.
+	SchemaVersion int `yaml:"schema_version,omitempty"`
+}
+
+// Outdated reports whether the index was imported with an older table layout
+// than this CLI expects, and so needs re-importing.
+func (i *IndexInfo) Outdated() bool {
+	return i.SchemaVersion < db.SchemaVersionFor(i.Name)
 }
 
 type InfoFile struct {
@@ -108,7 +119,7 @@ func syncSingleIndex(ctx context.Context, index string, configDir string, indexI
 	filePath := filepath.Join(configDir, file)
 	lastUpdated := response.GetData()[0].DateAdded
 
-	if indexInfo.IndexExists(index) && indexInfo.GetIndex(index).LastUpdated == lastUpdated && !force {
+	if cached := indexInfo.GetIndex(index); cached != nil && cached.LastUpdated == lastUpdated && !cached.Outdated() && !force {
 		return taskin.Tasks{
 			{
 				Title: fmt.Sprintf("Index %s is already up to date", index),

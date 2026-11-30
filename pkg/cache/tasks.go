@@ -190,10 +190,11 @@ func taskDB(index string, configDir string, filePath string, lastUpdated string,
 			}
 
 			updatedInfo := IndexInfo{
-				Name:        index,
-				LastSync:    time.Now(),
-				Size:        size,
-				LastUpdated: lastUpdated,
+				Name:          index,
+				LastSync:      time.Now(),
+				Size:          size,
+				LastUpdated:   lastUpdated,
+				SchemaVersion: db.SchemaVersionFor(index),
 			}
 
 			found := false

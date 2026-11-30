@@ -671,3 +671,21 @@ func TestGetBatchVulns(t *testing.T) {
 		}
 	})
 }
+
+// TestSortResultsBreaksTies covers a CPE match and a PURL match for the same
+// package and CVE. Without a tiebreak their order followed the order rows came
+// back from the offline indices, so identical scans could hash differently.
+func TestSortResultsBreaksTies(t *testing.T) {
+	cpeMatch := models.ScanResultVulnerabilities{Name: "brace-expansion", Version: "2.1.2", CVE: "CVE-2099-0001",
+		CPE: "cpe:2.3:a:juliangruber:brace-expansion:2.1.2:*:*:*:*:*:*:*"}
+	purlMatch := models.ScanResultVulnerabilities{Name: "brace-expansion", Version: "2.1.2", CVE: "CVE-2099-0001",
+		PurlDetail: models.PurlDetail{Purl: "pkg:npm/brace-expansion@2.1.2"}}
+
+	a := []models.ScanResultVulnerabilities{cpeMatch, purlMatch}
+	b := []models.ScanResultVulnerabilities{purlMatch, cpeMatch}
+	SortResults(a)
+	SortResults(b)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("order depends on input order:\n  %+v\n  %+v", a, b)
+	}
+}

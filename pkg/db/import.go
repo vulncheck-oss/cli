@@ -38,10 +38,12 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 	// Convert table name to use underscores instead of hyphens
 	tableName := strings.ReplaceAll(indexName, "-", "_")
 
-	// Drop existing table if it exists
-	dropTableSQL := fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, tableName)
-	if _, err := db.Exec(dropTableSQL); err != nil {
-		return fmt.Errorf("failed to drop existing table: %w", err)
+	// Build into a staging table and only swap it in once it is complete. A
+	// sync that fails part way through then leaves the previous copy of the
+	// index in place, rather than a half-filled table that scans would trust.
+	stagingName := tableName + "__importing"
+	if _, err := db.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, stagingName)); err != nil {
+		return fmt.Errorf("failed to drop leftover staging table: %w", err)
 	}
 
 	// Create table with schema
@@ -53,7 +55,7 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 		}
 		cols[i] = def
 	}
-	createTableSQL := fmt.Sprintf(`CREATE TABLE "%s" (%s`, tableName, strings.Join(cols, ", "))
+	createTableSQL := fmt.Sprintf(`CREATE TABLE "%s" (%s`, stagingName, strings.Join(cols, ", "))
 
 	if indexName == "golang" {
 		createTableSQL += `, UNIQUE("name", "version")`
@@ -65,16 +67,12 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 		return fmt.Errorf("failed to create table: %w", err)
 	}
 
-	// Drop indexes before import
-	for _, col := range schema.Columns {
-		if col.Index {
-			indexName := fmt.Sprintf("idx_%s_%s", tableName, col.Name)
-			dropIndexSQL := fmt.Sprintf(`DROP INDEX IF EXISTS "idx_%s_%s"`, tableName, col.Name)
-			if _, err := db.Exec(dropIndexSQL); err != nil {
-				return fmt.Errorf("failed to drop index %s: %w", indexName, err)
-			}
+	swapped := false
+	defer func() {
+		if !swapped {
+			_, _ = db.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, stagingName))
 		}
-	}
+	}()
 
 	// Find all JSON files
 	files, err := filepath.Glob(filepath.Join(indexDir, "*.json"))
@@ -94,10 +92,10 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 
 	if indexName == "golang" {
 		baseInsertSQL = fmt.Sprintf(`INSERT OR REPLACE INTO "%s" (%s) VALUES`,
-			tableName, strings.Join(colNames, ","))
+			stagingName, strings.Join(colNames, ","))
 	} else {
 		baseInsertSQL = fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES`,
-			tableName, strings.Join(colNames, ","))
+			stagingName, strings.Join(colNames, ","))
 	}
 
 	totalSize := int64(0)
@@ -128,16 +126,46 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 		}
 	}
 
-	// Recreate indexes after import
+	if err := swapInTable(db, stagingName, tableName, schema); err != nil {
+		return err
+	}
+	swapped = true
+	return nil
+}
+
+// swapInTable replaces tableName with the fully imported staging table and
+// builds its indexes, all in one transaction.
+func swapInTable(db *sql.DB, stagingName, tableName string, schema *Schema) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if _, err := tx.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, tableName)); err != nil {
+		return fmt.Errorf("failed to drop existing table: %w", err)
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`ALTER TABLE "%s" RENAME TO "%s"`, stagingName, tableName)); err != nil {
+		return fmt.Errorf("failed to rename staging table: %w", err)
+	}
+
+	// Indexes are built after the rows are in, which is far quicker than
+	// maintaining them during the import.
 	for _, col := range schema.Columns {
 		if col.Index {
 			indexSQL := fmt.Sprintf(`CREATE INDEX "idx_%s_%s" ON "%s"("%s")`, tableName, col.Name, tableName, col.Name)
-			if _, err := db.Exec(indexSQL); err != nil {
+			if _, err := tx.Exec(indexSQL); err != nil {
 				return fmt.Errorf("failed to create index: %w", err)
 			}
 		}
 	}
 
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	forgetLayout(tableName)
 	return nil
 }
 
@@ -167,12 +195,20 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 	var batch [][]interface{}
 	var batchSize int64
 
-	// Cache JSON array column indices
-	jsonColumns := make(map[int]bool)
-	for i, col := range schema.Columns {
-		if col.IsJSON {
-			jsonColumns[i] = true
+	// Shared by both readers: queue a row and flush every 500 rows or maxSize
+	// bytes, whichever comes first.
+	add := func(values []interface{}, size int64) error {
+		batch = append(batch, values)
+		batchSize += size
+		if batchSize >= maxSize || len(batch) >= 500 {
+			if err := executeBatch(db, baseInsertSQL, batch); err != nil {
+				return err
+			}
+			progressFn(batchSize)
+			batch = batch[:0]
+			batchSize = 0
 		}
+		return nil
 	}
 
 	if isArray {
@@ -186,23 +222,15 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 
 		// Read array elements
 		for decoder.More() {
-			var entry map[string]interface{}
+			start := decoder.InputOffset()
+			var entry map[string]json.RawMessage
 			if err := decoder.Decode(&entry); err != nil {
 				return fmt.Errorf("failed to decode JSON object: %w", err)
 			}
 
-			if values, size, err := processEntry(entry, schema, jsonColumns); err == nil {
-				batch = append(batch, values)
-				batchSize += size
-
-				// Conservative batching for large files - flush every 500 records
-				if batchSize >= maxSize || len(batch) >= 500 {
-					if err := executeBatch(db, baseInsertSQL, batch); err != nil {
-						return err
-					}
-					progressFn(batchSize)
-					batch = batch[:0]
-					batchSize = 0
+			if values, err := processEntry(entry, schema); err == nil {
+				if err := add(values, decoder.InputOffset()-start); err != nil {
+					return err
 				}
 			}
 		}
@@ -227,28 +255,20 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 					if !json.Valid(line) {
 						return fmt.Errorf("invalid JSON")
 					}
-					batch = append(batch, []interface{}{string(line)})
-					batchSize += int64(len(line))
+					if err := add([]interface{}{string(line)}, int64(len(line))); err != nil {
+						return err
+					}
 				} else {
-					var entry map[string]interface{}
+					var entry map[string]json.RawMessage
 					if err := json.Unmarshal(line, &entry); err != nil {
 						return fmt.Errorf("failed to unmarshal JSON: %w", err)
 					}
 
-					if values, size, err := processEntry(entry, schema, jsonColumns); err == nil {
-						batch = append(batch, values)
-						batchSize += size
+					if values, err := processEntry(entry, schema); err == nil {
+						if err := add(values, int64(len(line))); err != nil {
+							return err
+						}
 					}
-				}
-
-				// Flush every 500 records or size limit
-				if batchSize >= maxSize || len(batch) >= 500 {
-					if err := executeBatch(db, baseInsertSQL, batch); err != nil {
-						return err
-					}
-					progressFn(batchSize)
-					batch = batch[:0]
-					batchSize = 0
 				}
 			}
 
@@ -269,46 +289,58 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 	return nil
 }
 
-func processEntry(entry map[string]interface{}, schema *Schema, jsonColumns map[int]bool) ([]interface{}, int64, error) {
+var errSkipEntry = errors.New("skip entry")
+
+// processEntry maps one record onto the schema's columns. Values are kept as
+// raw JSON so JSON columns are stored exactly as they arrived, without a
+// decode and re-encode; only scalar columns are decoded.
+func processEntry(entry map[string]json.RawMessage, schema *Schema) ([]interface{}, error) {
 	// Handle Results wrapper if schema requires it
 	if schema.Results {
-		if results, ok := entry["results"].([]interface{}); ok && len(results) > 0 {
-			if resultEntry, ok := results[0].(map[string]interface{}); ok {
-				entry = resultEntry
-			}
+		var results []map[string]json.RawMessage
+		if raw, ok := entry["results"]; ok && json.Unmarshal(raw, &results) == nil && len(results) > 0 && results[0] != nil {
+			entry = results[0]
 		}
 	}
 
-	// Only check for CVEs if it's a PM schema
-	if schema.Name == "purl PM" {
-		cves, hasCVEs := entry["cves"].([]interface{})
-		if !hasCVEs || len(cves) == 0 {
-			return nil, 0, fmt.Errorf("skip entry without CVEs")
-		}
+	// Package-manager indices only keep packages with CVEs.
+	if schema.Name == "purl PM" && !hasElements(entry["cves"]) {
+		return nil, errSkipEntry
 	}
 
 	values := make([]interface{}, len(schema.Columns))
 
-	// for nvd indices, lets store description from descriptions, entry.descriptions[0].value
-	// it should be entry["descriptions"][0]["value"]
-	if schema.Name == "nvd" {
-		if descriptions, exists := entry["descriptions"].([]interface{}); exists && len(descriptions) > 0 {
-			if descObj, ok := descriptions[0].(map[string]interface{}); ok {
-				if value, ok := descObj["value"].(string); ok {
-					entry["description"] = value
-				}
+	for i, col := range schema.Columns {
+		if col.Name == purlKeyColumn {
+			values[i] = purlKeyFromJSON(entry["purl"])
+			continue
+		}
+
+		// for nvd indices, lets store description from descriptions, entry.descriptions[0].value
+		if schema.Name == "nvd" && col.Name == "description" {
+			if value, ok := firstDescription(entry["descriptions"]); ok {
+				values[i] = value
+				continue
 			}
 		}
-	}
-	for i, col := range schema.Columns {
-		val, exists := entry[col.Name]
 
+		raw, exists := entry[col.Name]
 		if !exists {
 			if col.NotNull {
-				return nil, 0, fmt.Errorf("missing required field %s", col.Name)
+				return nil, fmt.Errorf("missing required field %s", col.Name)
 			}
 			values[i] = nil
 			continue
+		}
+
+		if col.IsJSON && col.Name != "description" {
+			values[i] = string(raw)
+			continue
+		}
+
+		var val interface{}
+		if err := json.Unmarshal(raw, &val); err != nil {
+			return nil, fmt.Errorf("failed to decode field %s: %w", col.Name, err)
 		}
 
 		// Process the version field to extract base version
@@ -320,21 +352,26 @@ func processEntry(entry map[string]interface{}, schema *Schema, jsonColumns map[
 			}
 		}
 
-		if jsonColumns[i] && schema.Columns[i].Name != "description" {
-			if arr, ok := val.([]interface{}); ok {
-				jsonStr, _ := json.Marshal(arr)
-				values[i] = string(jsonStr)
-			} else {
-				jsonStr, _ := json.Marshal(val)
-				values[i] = string(jsonStr)
-			}
-		} else {
-			values[i] = val
-		}
+		values[i] = val
 	}
 
-	size := int64(len(fmt.Sprintf("%v", entry)))
-	return values, size, nil
+	return values, nil
+}
+
+// hasElements reports whether raw is a non-empty JSON array.
+func hasElements(raw json.RawMessage) bool {
+	var arr []json.RawMessage
+	return json.Unmarshal(raw, &arr) == nil && len(arr) > 0
+}
+
+func firstDescription(raw json.RawMessage) (string, bool) {
+	var descriptions []struct {
+		Value *string `json:"value"`
+	}
+	if json.Unmarshal(raw, &descriptions) != nil || len(descriptions) == 0 || descriptions[0].Value == nil {
+		return "", false
+	}
+	return *descriptions[0].Value, true
 }
 
 func executeBatch(db *sql.DB, baseSQL string, batch [][]interface{}) error {

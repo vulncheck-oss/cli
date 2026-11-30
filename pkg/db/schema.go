@@ -1,5 +1,7 @@
 package db
 
+import "github.com/vulncheck-oss/cli/pkg/cmd/offline/packages"
+
 type Column struct {
 	Name    string // Column name in database
 	Type    string // SQL type (TEXT, INTEGER, etc)
@@ -14,6 +16,11 @@ type Schema struct {
 	Fallback bool
 	Results  bool // whether the JSON in each file is inside a "results" array
 	Columns  []Column
+
+	// Version is bumped whenever the CLI starts relying on a change to the
+	// table layout. A cached index built at an older version is re-imported
+	// on the next sync even when the upstream backup has not changed.
+	Version int
 }
 
 var Schemas = []Schema{
@@ -22,7 +29,8 @@ var Schemas = []Schema{
 		Name:     "fallback",
 		Indices:  []string{},
 		Columns: []Column{
-			{Name: "data", Type: "TEXT", Index: true, NotNull: true, IsJSON: true},
+			// Not indexed: nothing looks rows up by their entire document.
+			{Name: "data", Type: "TEXT", Index: false, NotNull: true, IsJSON: true},
 		},
 	},
 	{
@@ -63,7 +71,8 @@ var Schemas = []Schema{
 		},
 	},
 	{
-		Name: "purl PM",
+		Name:    "purl PM",
+		Version: 1,
 		Indices: []string{
 			"cargo", "golang", "cocoapods", "hex", "npm", "gem", "pypi", "maven", "nuget", "composer", "hackage", "cran", "pub", "conan", "swift", "go", "dub", "elixir", "julia", "luarocks", "opam", "r", "vcpkg",
 		},
@@ -74,10 +83,13 @@ var Schemas = []Schema{
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
+			// Derived at import from the purl array; see purlKey.
+			{Name: purlKeyColumn, Type: "TEXT", Index: true, NotNull: false},
 		},
 	},
 	{
-		Name: "purl OS",
+		Name:    "purl OS",
+		Version: 1,
 		Indices: []string{
 			"alpine-purls", "rocky-purls", "debian-purls", "ubuntu-purls",
 		},
@@ -88,6 +100,8 @@ var Schemas = []Schema{
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
+			// Derived at import from the purl array; see purlKey.
+			{Name: purlKeyColumn, Type: "TEXT", Index: true, NotNull: false},
 			/*
 				{Name: "os_version", Type: "TEXT", Index: true, NotNull: true},
 				{Name: "os_arch", Type: "TEXT", Index: true, NotNull: true},
@@ -121,6 +135,12 @@ var Schemas = []Schema{
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 		},
 	},
+}
+
+// SchemaVersionFor returns the table layout version this CLI expects for a
+// synced index.
+func SchemaVersionFor(index string) int {
+	return GetSchema(packages.IndexFromName(index)).Version
 }
 
 func GetSchema(indexName string) *Schema {

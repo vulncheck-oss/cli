@@ -499,7 +499,15 @@ func SortResults(vulns []models.ScanResultVulnerabilities) {
 		if c := cmp.Compare(a.Version, b.Version); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.CVE, b.CVE)
+		if c := cmp.Compare(a.CVE, b.CVE); c != 0 {
+			return c
+		}
+		// A CPE match and a PURL match can share all of the above; break the
+		// tie so the order never depends on the order rows came back in.
+		if c := cmp.Compare(a.CPE, b.CPE); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.PurlDetail.Purl, b.PurlDetail.Purl)
 	})
 }
 
@@ -538,7 +546,7 @@ func GetOfflineCpeVulns(indices cache.InfoFile, cpes []string, iterator func(cur
 	indexAvailable, err := sync.EnsureIndexSync(indices, "cpecve", true)
 	if err != nil {
 		if warnOnly {
-			fmt.Printf("[WARNING]: %s\n", err.Error())
+			warn("%s", err)
 			return nil, nil
 		} else {
 			return nil, err
@@ -547,7 +555,7 @@ func GetOfflineCpeVulns(indices cache.InfoFile, cpes []string, iterator func(cur
 
 	if !indexAvailable {
 		if warnOnly {
-			fmt.Printf("[WARNING]: index cpecve is required to proceed\n")
+			warn("index cpecve is required to proceed")
 			return nil, nil
 		} else {
 			return nil, fmt.Errorf("index cpecve is required to proceed")
@@ -592,49 +600,54 @@ func GetOfflineCpeVulns(indices cache.InfoFile, cpes []string, iterator func(cur
 func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator func(cur int, total int), warnOnly bool) ([]models.ScanResultVulnerabilities, error) {
 	var vulns []models.ScanResultVulnerabilities
 
-	i := 0
-	for _, purl := range purls {
-		i++
+	// With warnOnly a missing index is reported once, not once for every
+	// component that needed it.
+	warned := make(map[string]bool)
+
+	for i, purl := range purls {
+		iterator(i+1, len(purls))
+
 		instance, err := packageurl.FromString(purl.Purl)
 		if err != nil {
 			return nil, err
 		}
 
-		/*
-			if packages.IsOS(instance) {
-				return nil, fmt.Errorf("operating system package support coming soon")
-			}
-		*/
-
 		indexName := packages.IndexFromInstance(instance)
 
 		indexAvailable, err := sync.EnsureIndexSync(indices, indexName, true)
 		if err != nil {
-			if warnOnly {
-				fmt.Printf("[WARNING]: %s\n", err.Error())
-				continue
-			} else {
+			if !warnOnly {
 				return nil, err
 			}
+			if !warned[indexName] {
+				warn("%s", err)
+				warned[indexName] = true
+			}
+			continue
 		}
 
 		if !indexAvailable {
-			if warnOnly {
-				fmt.Printf("[WARNING]: index %s is required to PURL %s \n", indexName, purl.Purl)
-				continue
-			} else {
+			if !warnOnly {
 				return nil, fmt.Errorf("index %s is required to proceed", instance.Type)
 			}
+			if !warned[indexName] {
+				warn("index %s is required to scan %s packages", indexName, instance.Type)
+				warned[indexName] = true
+			}
+			continue
 		}
 
 		index := indices.GetIndex(indexName)
+		if index.Outdated() && !warned[indexName] {
+			warn("index %s was synced by an older CLI and is slow to search; run `vulncheck offline sync` to rebuild it", indexName)
+			warned[indexName] = true
+		}
 
 		results, _, err := db.PURLSearch(index.Name, instance)
 		if err != nil {
 			return nil, err
 		}
 
-		// loop through results and add to vulns
 		for _, purlEntry := range results {
 			for _, vuln := range purlEntry.Vulnerabilities {
 				vulns = append(vulns, models.ScanResultVulnerabilities{
@@ -646,11 +659,14 @@ func GetOfflineVulns(indices cache.InfoFile, purls []models.PurlDetail, iterator
 				})
 			}
 		}
-
-		iterator(i, len(purls))
 	}
 
 	return vulns, nil
+}
+
+// warn reports a non-fatal problem on stderr, keeping stdout clean for --json.
+func warn(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "[WARNING]: "+format+"\n", args...)
 }
 
 func GetMeta(ctx context.Context, vulns []models.ScanResultVulnerabilities) ([]models.ScanResultVulnerabilities, error) {
@@ -686,7 +702,7 @@ func GetOfflineMeta(indices cache.InfoFile, vulns []models.ScanResultVulnerabili
 	indexAvailable, err := sync.EnsureIndexSync(indices, "vulncheck-nvd2", true)
 	if err != nil {
 		if warnOnly {
-			fmt.Printf("[WARNING]: %s\n", err.Error())
+			warn("%s", err)
 			return vulns, false, nil
 		}
 		return nil, false, err
@@ -694,15 +710,23 @@ func GetOfflineMeta(indices cache.InfoFile, vulns []models.ScanResultVulnerabili
 
 	if !indexAvailable {
 		if warnOnly {
-			fmt.Printf("[WARNING]: index vulncheck-nvd2 is required to proceed\n")
+			warn("index vulncheck-nvd2 is required to proceed")
 			return vulns, false, nil
 		}
 		return nil, false, fmt.Errorf("index vulncheck-nvd2 is required to proceed")
 	}
 
+	// The same CVE often affects several components, so look each one up once.
+	// A nil entry records a CVE the index has no row for.
+	seen := make(map[string]*sdk.IndexVulncheckNvd2Response)
+
 	for i, vuln := range vulns {
-		nvd2Response, err := db.MetaByCVE(vuln.CVE)
-		if err != nil {
+		nvd2Response, ok := seen[vuln.CVE]
+		if !ok {
+			nvd2Response, _ = db.MetaByCVE(vuln.CVE)
+			seen[vuln.CVE] = nvd2Response
+		}
+		if nvd2Response == nil {
 			continue
 		}
 

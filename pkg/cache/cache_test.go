@@ -130,3 +130,14 @@ func TestTaskDownloadDirectoryCreationWithExistingPath(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, info.IsDir())
 }
+
+// TestIndexInfo_Outdated covers the re-import trigger: an index imported
+// before its table layout changed must be rebuilt on the next sync even when
+// the upstream backup has not moved, and other indices must be left alone.
+func TestIndexInfo_Outdated(t *testing.T) {
+	assert.True(t, (&IndexInfo{Name: "npm"}).Outdated(), "npm synced before schema versions were recorded")
+	assert.True(t, (&IndexInfo{Name: "alpine-purls"}).Outdated())
+	assert.False(t, (&IndexInfo{Name: "npm", SchemaVersion: 1}).Outdated())
+	assert.False(t, (&IndexInfo{Name: "vulncheck-kev"}).Outdated(), "layout unchanged, no rebuild")
+	assert.False(t, (&IndexInfo{Name: "vulncheck-nvd2"}).Outdated(), "layout unchanged, no rebuild")
+}

@@ -211,3 +211,115 @@ func TestImportIndexLineEndings(t *testing.T) {
 		t.Errorf("expected 3 rows, got %d - blank lines should be skipped", total)
 	}
 }
+
+// TestImportIndexPurlPackages covers what a package-manager import keeps and
+// how it is found again: rows are looked up through purl_key, and a package
+// without CVEs is dropped.
+func TestImportIndexPurlPackages(t *testing.T) {
+	records := []string{
+		`{"name":"left-pad","version":"1.0.0","purl":["pkg:pub/left-pad@1.0.0"],"cves":["CVE-2099-0001"],` +
+			`"vulnerabilities":[{"detection":"CVE-2099-0001","fixed_version":"1.0.1"}]}`,
+		`{"name":"benign","version":"1.0.0","purl":["pkg:pub/benign@1.0.0"],"cves":[]}`,
+	}
+	indexDir := writeIndex(t, "pub", strings.Join(records, "\n")+"\n")
+
+	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+		t.Fatalf("ImportIndex: %v", err)
+	}
+
+	var count int
+	if err := testDB.QueryRow(`SELECT COUNT(*) FROM pub`).Scan(&count); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("expected the vulnerable package only, got %d rows", count)
+	}
+
+	var key string
+	if err := testDB.QueryRow(`SELECT purl_key FROM pub WHERE name = 'left-pad'`).Scan(&key); err != nil {
+		t.Fatalf("read purl_key: %v", err)
+	}
+	if key != "pkg:pub/left-pad" {
+		t.Errorf("purl_key: got %q, want %q", key, "pkg:pub/left-pad")
+	}
+
+	// Mixed case too: the LIKE that purl_key narrows was always
+	// case-insensitive, and the key must not change that.
+	for _, p := range []string{"pkg:pub/left-pad@1.0.0", "pkg:pub/Left-Pad@1.0.0"} {
+		results, _, err := PURLSearch("pub", mustParsePurl(p))
+		if err != nil {
+			t.Fatalf("PURLSearch %s: %v", p, err)
+		}
+		if len(results) != 1 || len(results[0].Vulnerabilities) != 1 {
+			t.Errorf("%s: expected one entry with one vulnerability, got %+v", p, results)
+		}
+	}
+}
+
+// TestImportIndexFailureKeepsPreviousTable guards the staging-table swap. A
+// sync that fails part way through used to leave a half-filled table behind,
+// which scans then searched as though it were complete.
+func TestImportIndexFailureKeepsPreviousTable(t *testing.T) {
+	good := `{"name":"a","version":"1.0.0","purl":["pkg:pub/a@1.0.0"],"cves":["CVE-2099-0003"],` +
+		`"vulnerabilities":[{"detection":"CVE-2099-0003","fixed_version":"2.0.0"}]}`
+
+	if err := ImportIndex("", writeIndex(t, "pub", good+"\n"), func(int) {}); err != nil {
+		t.Fatalf("first ImportIndex: %v", err)
+	}
+
+	broken := writeIndex(t, "pub", good+"\n{not json\n")
+	if err := ImportIndex("", broken, func(int) {}); err == nil {
+		t.Fatal("expected the broken import to fail")
+	}
+
+	var count int
+	if err := testDB.QueryRow(`SELECT COUNT(*) FROM pub`).Scan(&count); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("expected the previous import's single row to survive, got %d", count)
+	}
+
+	var staging int
+	if err := testDB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'pub__importing'`).Scan(&staging); err != nil {
+		t.Fatalf("check staging: %v", err)
+	}
+	if staging != 0 {
+		t.Error("the failed import left its staging table behind")
+	}
+}
+
+// TestImportIndexNVD covers the nvd record shape: wrapped in "results", the
+// description lifted out of descriptions[0], and JSON columns kept intact.
+func TestImportIndexNVD(t *testing.T) {
+	record := `{"results":[{"id":"CVE-2099-0002","published":"2099-01-02T03:04:05",` +
+		`"descriptions":[{"lang":"en","value":"A & B <script>"}],` +
+		`"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.8}}]},` +
+		`"weaknesses":[{"source":"nvd@nist.gov","type":"Primary"}]}]}`
+	indexDir := writeIndex(t, "vulncheck-nvd2", record+"\n")
+	t.Cleanup(func() {
+		_, _ = testDB.Exec(`DROP TABLE IF EXISTS vulncheck_nvd2`)
+	})
+
+	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+		t.Fatalf("ImportIndex: %v", err)
+	}
+
+	got, err := MetaByCVE("CVE-2099-0002")
+	if err != nil {
+		t.Fatalf("MetaByCVE: %v", err)
+	}
+	if got.Description != "A & B <script>" {
+		t.Errorf("description: got %q", got.Description)
+	}
+	cve := got.Data[0]
+	if cve.Published == nil || *cve.Published != "2099-01-02T03:04:05" {
+		t.Errorf("published: got %v", cve.Published)
+	}
+	if cve.Metrics == nil || cve.Metrics.CvssMetricV31 == nil || len(*cve.Metrics.CvssMetricV31) != 1 {
+		t.Errorf("metrics did not round-trip: %+v", cve.Metrics)
+	}
+	if cve.Weaknesses == nil || len(*cve.Weaknesses) != 1 {
+		t.Errorf("weaknesses did not round-trip: %+v", cve.Weaknesses)
+	}
+}
