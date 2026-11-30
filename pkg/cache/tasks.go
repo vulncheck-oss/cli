@@ -2,11 +2,14 @@ package cache
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fumeapp/taskin"
@@ -35,90 +38,23 @@ func taskDownload(ctx context.Context, index string, filename string) taskin.Tas
 			}
 
 			url := response.GetData()[0].URL
+			expectedSum := response.GetData()[0].Sha256
 			if err := sdk.EnforceHTTPS(url); err != nil {
 				return err
 			}
 
 			eta := utils.NewETACalculator()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-			if err != nil {
-				return fmt.Errorf("failed to build download request: %w", err)
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return fmt.Errorf("failed to get URL: %w", err)
-			}
-			defer func() {
-				if err := resp.Body.Close(); err != nil {
-					_ = err
-				}
-			}()
-
-			if resp.StatusCode != http.StatusOK {
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("S3 request failed with status %d: %s", resp.StatusCode, string(body))
-			}
-
-			// Create directory path if it doesn't exist
-			if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
-				return fmt.Errorf("could not create directory path: %w", err)
-			}
-
-			file, err := os.Create(filename)
-			if err != nil {
-				return fmt.Errorf("failed to create file: %w", err)
-			}
-			defer func() {
-				if err := file.Close(); err != nil {
-					_ = err
-				}
-			}()
-
-			size := resp.ContentLength
-			if size <= 0 {
-				return fmt.Errorf("unknown content length")
-			}
-
-			written := int64(0)
-			buffer := make([]byte, 32*1024)
 			lastProgress := -1
-
-			for {
-				nr, er := resp.Body.Read(buffer)
-				if nr > 0 {
-					nw, ew := file.Write(buffer[0:nr])
-					if nw > 0 {
-						written += int64(nw)
-					}
-					if ew != nil {
-						err = ew
-						break
-					}
-					if nr != nw {
-						err = io.ErrShortWrite
-						break
-					}
-				}
-				if er != nil {
-					if er != io.EOF {
-						err = er
-					}
-					break
-				}
-
-				progress := int(float64(written) / float64(size) * 100)
+			size, err := downloadBackup(ctx, url, filename, expectedSum, func(progress int) {
 				if progress != lastProgress {
 					_, duration := eta.Update(progress)
-					etaStr := utils.FormatETA(duration)
-
 					t.Progress(progress, 100)
-					t.Title = fmt.Sprintf("Downloading %s %d%% (ETA: %s)", index, progress, etaStr)
+					t.Title = fmt.Sprintf("Downloading %s %d%% (ETA: %s)", index, progress, utils.FormatETA(duration))
 					lastProgress = progress
 				}
-			}
-
+			})
 			if err != nil {
-				return fmt.Errorf("error during download: %w", err)
+				return fmt.Errorf("%s backup: %w", index, err)
 			}
 
 			t.Title = fmt.Sprintf("Downloaded %s (Size: %s, Time: %s)", index, utils.GetSizeHuman(uint64(size)), eta.TotalTimeFormatted())
@@ -128,41 +64,96 @@ func taskDownload(ctx context.Context, index string, filename string) taskin.Tas
 	}
 }
 
-// extractIndexTask creates a task for extracting the index file.
-func taskExtract(index string, configDir string, filePath string) taskin.Task {
-	return taskin.Task{
-		Title: fmt.Sprintf("Extract %s", index),
-		Task: func(t *taskin.Task) error {
-			t.Title = fmt.Sprintf("Extracting %s", index)
-			eta := utils.NewETACalculator()
-			indexDir := filepath.Join(configDir, index)
-			if err := os.MkdirAll(indexDir, 0755); err != nil {
-				return fmt.Errorf("failed to create index directory: %w", err)
-			}
-			if err := utils.Unzip(filePath, indexDir); err != nil {
-				return fmt.Errorf("failed to unzip index file: %w", err)
-			}
-
-			size, err := utils.GetDirectorySize(indexDir)
-			if err != nil {
-				return fmt.Errorf("failed to calculate size of index directory: %w", err)
-			}
-
-			t.Title = fmt.Sprintf("Extracted %s (Size: %s, Time: %s)", index, utils.GetSizeHuman(size), eta.TotalTimeFormatted())
-
-			if err := os.Remove(filePath); err != nil {
-				return fmt.Errorf("failed to remove downloaded zip file: %s", err)
-			}
-
-			return nil
-		},
+// downloadBackup saves url to filename, reporting progress as a percentage,
+// and returns its size. It verifies the download against expectedSum, a hex
+// sha256, unless that is empty, as from an API that predates checksums. A
+// partial or corrupt download is deleted rather than left for the import to
+// trip over.
+func downloadBackup(ctx context.Context, url, filename, expectedSum string, progress func(int)) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to build download request: %w", err)
 	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get URL: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return 0, fmt.Errorf("S3 request failed with status %d: %s", resp.StatusCode, string(body))
+	}
+
+	size := resp.ContentLength
+	if size <= 0 {
+		return 0, fmt.Errorf("unknown content length")
+	}
+
+	// Create directory path if it doesn't exist
+	if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
+		return 0, fmt.Errorf("could not create directory path: %w", err)
+	}
+
+	file, err := os.Create(filename)
+	if err != nil {
+		return 0, fmt.Errorf("failed to create file: %w", err)
+	}
+	complete := false
+	defer func() {
+		_ = file.Close()
+		if !complete {
+			_ = os.Remove(filename)
+		}
+	}()
+
+	// Hash while writing so verifying the backup costs no extra pass.
+	hasher := sha256.New()
+	out := io.MultiWriter(file, hasher)
+
+	written := int64(0)
+	buffer := make([]byte, 32*1024)
+	for {
+		nr, er := resp.Body.Read(buffer)
+		if nr > 0 {
+			nw, ew := out.Write(buffer[0:nr])
+			written += int64(nw)
+			if ew != nil {
+				return 0, fmt.Errorf("error during download: %w", ew)
+			}
+			if nr != nw {
+				return 0, fmt.Errorf("error during download: %w", io.ErrShortWrite)
+			}
+		}
+		if er != nil {
+			if er != io.EOF {
+				return 0, fmt.Errorf("error during download: %w", er)
+			}
+			break
+		}
+		progress(int(float64(written) / float64(size) * 100))
+	}
+
+	if expectedSum != "" {
+		if sum := hex.EncodeToString(hasher.Sum(nil)); !strings.EqualFold(sum, expectedSum) {
+			return 0, fmt.Errorf("checksum mismatch: expected sha256 %s, got %s", expectedSum, sum)
+		}
+	}
+	if err := file.Close(); err != nil {
+		return 0, fmt.Errorf("failed to write %s: %w", filename, err)
+	}
+	complete = true
+	return size, nil
 }
 
+// taskDB imports the downloaded backup zip, then deletes it whether or not the
+// import succeeded.
 func taskDB(index string, configDir string, filePath string, lastUpdated string, indexInfo *InfoFile) taskin.Task {
 	return taskin.Task{
 		Title: fmt.Sprintf("Catalog %s", index),
 		Task: func(t *taskin.Task) error {
+			defer func() { _ = os.Remove(filePath) }()
+
 			lastProgress := -1
 			eta := utils.NewETACalculator()
 			t.Title = fmt.Sprintf("Cataloging %s..", index)
@@ -179,20 +170,15 @@ func taskDB(index string, configDir string, filePath string, lastUpdated string,
 				}
 			}
 
-			indexDir := filepath.Join(configDir, index)
-			if err := db.ImportIndex(filePath, indexDir, progressCallback); err != nil {
-				return err
-			}
-
-			size, err := utils.GetDirectorySize(indexDir)
+			size, err := db.ImportIndex(filePath, index, progressCallback)
 			if err != nil {
-				return fmt.Errorf("failed to calculate size of index directory: %s", err)
+				return err
 			}
 
 			updatedInfo := IndexInfo{
 				Name:          index,
 				LastSync:      time.Now(),
-				Size:          size,
+				Size:          uint64(size),
 				LastUpdated:   lastUpdated,
 				SchemaVersion: db.SchemaVersionFor(index),
 			}
@@ -208,12 +194,14 @@ func taskDB(index string, configDir string, filePath string, lastUpdated string,
 			if !found {
 				indexInfo.Indices = append(indexInfo.Indices, updatedInfo)
 			}
-			// remove the old index dir
+			// Older CLIs extracted the backup here, and a failed sync could leave
+			// it behind.
+			indexDir := filepath.Join(configDir, index)
 			if err := os.RemoveAll(indexDir); err != nil {
 				return fmt.Errorf("failed to remove temporary directory %s: %w", indexDir, err)
 			}
 
-			t.Title = fmt.Sprintf("Cataloged %s (Size: %s, Time: %s)", index, utils.GetSizeHuman(size), eta.TotalTimeFormatted())
+			t.Title = fmt.Sprintf("Cataloged %s (Size: %s, Time: %s)", index, utils.GetSizeHuman(uint64(size)), eta.TotalTimeFormatted())
 			return nil
 		},
 	}

@@ -1,8 +1,15 @@
 package cache
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,4 +147,51 @@ func TestIndexInfo_Outdated(t *testing.T) {
 	assert.False(t, (&IndexInfo{Name: "npm", SchemaVersion: 1}).Outdated())
 	assert.False(t, (&IndexInfo{Name: "vulncheck-kev"}).Outdated(), "layout unchanged, no rebuild")
 	assert.False(t, (&IndexInfo{Name: "vulncheck-nvd2"}).Outdated(), "layout unchanged, no rebuild")
+}
+
+// TestDownloadBackup covers the checks on a downloaded backup: it is kept only
+// when complete and, where the API supplies one, matching its sha256.
+func TestDownloadBackup(t *testing.T) {
+	payload := []byte("backup contents")
+	sum := sha256.Sum256(payload)
+	goodSum := hex.EncodeToString(sum[:])
+
+	serve := func(t *testing.T, handler http.HandlerFunc) string {
+		srv := httptest.NewServer(handler)
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+	full := func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(payload) }
+
+	tests := []struct {
+		name        string
+		handler     http.HandlerFunc
+		expectedSum string
+		wantErr     string
+	}{
+		{"matching checksum", full, goodSum, ""},
+		{"checksum in upper case", full, strings.ToUpper(goodSum), ""},
+		{"no checksum supplied", full, "", ""},
+		{"checksum mismatch", full, strings.Repeat("0", 64), "checksum mismatch"},
+		{"truncated transfer", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)*2))
+			_, _ = w.Write(payload)
+		}, goodSum, "error during download"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			filename := filepath.Join(t.TempDir(), "backup.zip")
+			size, err := downloadBackup(context.Background(), serve(t, tt.handler), filename, tt.expectedSum, func(int) {})
+
+			_, statErr := os.Stat(filename)
+			if tt.wantErr == "" {
+				assert.NoError(t, err)
+				assert.Equal(t, int64(len(payload)), size)
+				assert.NoError(t, statErr, "a verified download is kept")
+				return
+			}
+			assert.ErrorContains(t, err, tt.wantErr)
+			assert.True(t, os.IsNotExist(statErr), "a bad download is deleted")
+		})
+	}
 }

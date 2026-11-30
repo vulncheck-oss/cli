@@ -132,7 +132,6 @@ func syncSingleIndex(ctx context.Context, index string, configDir string, indexI
 
 	childTasks := taskin.Tasks{
 		taskDownload(ctx, index, filePath),
-		taskExtract(index, configDir, filePath),
 		taskDB(index, configDir, filePath, lastUpdated, indexInfo),
 	}
 

@@ -1,9 +1,7 @@
 package utils
 
 import (
-	"archive/zip"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -85,93 +83,6 @@ func ParseDate(date string) string {
 		dateAdded.Format("3:04:05 pm"),      // Format time (lowercase pm)
 		dateAdded.Format("MST"),             // Format timezone
 	)
-}
-
-func Unzip(src, dest string) error {
-	r, err := zip.OpenReader(src)
-	if err != nil {
-		return fmt.Errorf("failed to open zip file: %w", err)
-	}
-	defer func() {
-		if err := r.Close(); err != nil {
-			_ = err
-		}
-	}()
-
-	if err := os.MkdirAll(dest, 0755); err != nil {
-		return fmt.Errorf("failed to create destination directory: %w", err)
-	}
-
-	for _, f := range r.File {
-		err := extractZipFile(f, dest)
-		if err != nil {
-			return fmt.Errorf("failed to extract file: %w", err)
-		}
-	}
-
-	return nil
-}
-
-func extractZipFile(f *zip.File, dest string) error {
-	rc, err := f.Open()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := rc.Close(); err != nil {
-			_ = err
-		}
-	}()
-
-	path := filepath.Join(dest, f.Name)
-
-	// Check for ZipSlip vulnerability
-	if !strings.HasPrefix(path, filepath.Clean(dest)+string(os.PathSeparator)) {
-		return fmt.Errorf("illegal file path: %s", path)
-	}
-
-	if f.FileInfo().IsDir() {
-		if err := os.MkdirAll(path, 0755); err != nil {
-			return err
-		}
-	} else {
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if err := f.Close(); err != nil {
-				_ = err
-			}
-		}()
-
-		_, err = io.Copy(f, rc)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// GetDirectorySize calculates the total size of a directory and returns it as a human-readable string
-func GetDirectorySize(path string) (uint64, error) {
-	var size int64
-	err := filepath.Walk(path, func(_ string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			size += info.Size()
-		}
-		return err
-	})
-	if err != nil {
-		return 0, err
-	}
-	return uint64(size), nil
 }
 
 func GetSizeHuman(size uint64) string {

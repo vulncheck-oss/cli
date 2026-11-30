@@ -1,6 +1,7 @@
 package db
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"database/sql"
@@ -8,8 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/packages"
@@ -22,18 +21,34 @@ const maxSQLiteVariables = 900         // Slightly below limit of 999 to be safe
 // as needed, so no record size can truncate or fail an import.
 const readerBufSize = 256 * 1024
 
-func ImportIndex(filePath string, indexDir string, progressCallback func(int)) error {
+// How far decompression may run ahead of parsing: prefetchDepth chunks of
+// prefetchChunkSize bytes.
+const (
+	prefetchChunkSize = 1 << 20
+	prefetchDepth     = 8
+)
+
+// ImportIndex loads the JSON files in a downloaded backup zip into the table
+// for index, reading them straight out of the archive rather than extracting
+// them to disk first. It returns the uncompressed size of the data imported.
+func ImportIndex(zipPath string, index string, progressCallback func(int)) (int64, error) {
 	db, err := DB()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	// Get schema for this index type
-	indexName := packages.IndexFromName(filepath.Base(indexDir))
+	indexName := packages.IndexFromName(index)
 	schema := GetSchema(indexName)
 	if schema == nil {
-		return fmt.Errorf("no schema found for index %s", indexName)
+		return 0, fmt.Errorf("no schema found for index %s", indexName)
 	}
+
+	archive, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return 0, fmt.Errorf("failed to open backup %s: %w", zipPath, err)
+	}
+	defer func() { _ = archive.Close() }()
 
 	// Convert table name to use underscores instead of hyphens
 	tableName := strings.ReplaceAll(indexName, "-", "_")
@@ -43,7 +58,7 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 	// index in place, rather than a half-filled table that scans would trust.
 	stagingName := tableName + "__importing"
 	if _, err := db.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS "%s"`, stagingName)); err != nil {
-		return fmt.Errorf("failed to drop leftover staging table: %w", err)
+		return 0, fmt.Errorf("failed to drop leftover staging table: %w", err)
 	}
 
 	// Create table with schema
@@ -64,7 +79,7 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 	createTableSQL += ")"
 
 	if _, err := db.Exec(createTableSQL); err != nil {
-		return fmt.Errorf("failed to create table: %w", err)
+		return 0, fmt.Errorf("failed to create table: %w", err)
 	}
 
 	swapped := false
@@ -74,10 +89,17 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 		}
 	}()
 
-	// Find all JSON files
-	files, err := filepath.Glob(filepath.Join(indexDir, "*.json"))
-	if err != nil {
-		return fmt.Errorf("failed to list JSON files: %w", err)
+	// The JSON files at the top of the archive, as an extracted backup's
+	// *.json used to be found.
+	var files []*zip.File
+	for _, f := range archive.File {
+		if !strings.Contains(f.Name, "/") && strings.HasSuffix(f.Name, ".json") {
+			files = append(files, f)
+		}
+	}
+	// Swapping in an empty table would discard a good copy for no data.
+	if len(files) == 0 {
+		return 0, fmt.Errorf("backup %s contains no JSON files", zipPath)
 	}
 
 	// Prepare base insert statement
@@ -100,9 +122,7 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 
 	totalSize := int64(0)
 	for _, f := range files {
-		if info, err := os.Stat(f); err == nil {
-			totalSize += info.Size()
-		}
+		totalSize += int64(f.UncompressedSize64)
 	}
 
 	// Define a consistent progress tracking function
@@ -121,16 +141,16 @@ func ImportIndex(filePath string, indexDir string, progressCallback func(int)) e
 
 	// Process each file
 	for _, file := range files {
-		if err := importFile(db, file, schema, baseInsertSQL, maxInsertSize, updateProgress); err != nil {
-			return fmt.Errorf("failed to import file %s: %w", file, err)
+		if err := importZipEntry(db, file, schema, baseInsertSQL, maxInsertSize, updateProgress); err != nil {
+			return 0, fmt.Errorf("failed to import file %s: %w", file.Name, err)
 		}
 	}
 
 	if err := swapInTable(db, stagingName, tableName, schema); err != nil {
-		return err
+		return 0, err
 	}
 	swapped = true
-	return nil
+	return totalSize, nil
 }
 
 // swapInTable replaces tableName with the fully imported staging table and
@@ -169,28 +189,26 @@ func swapInTable(db *sql.DB, stagingName, tableName string, schema *Schema) erro
 	return nil
 }
 
-func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL string, maxSize int64, progressFn func(int64)) error {
-	file, err := os.Open(filePath)
+func importZipEntry(db *sql.DB, entry *zip.File, schema *Schema, baseInsertSQL string, maxSize int64, progressFn func(int64)) error {
+	file, err := entry.Open()
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			_ = err
-		}
-	}()
+	defer func() { _ = file.Close() }()
 
-	// Read first character to check if it's an array
-	firstByte := make([]byte, 1)
-	if _, err := file.Read(firstByte); err != nil {
+	// Decompress on another goroutine so it overlaps with parsing. Deferred
+	// after file.Close, so it runs first and stops reading file before then.
+	prefetch := newPrefetchReader(file, prefetchChunkSize, prefetchDepth)
+	defer prefetch.Close()
+
+	reader := bufio.NewReaderSize(prefetch, readerBufSize)
+
+	// The first character tells an array of objects from NDJSON.
+	firstByte, err := reader.Peek(1)
+	if err != nil {
 		return fmt.Errorf("failed to read first byte: %w", err)
 	}
 	isArray := firstByte[0] == '['
-
-	// Reset file pointer
-	if _, err := file.Seek(0, 0); err != nil {
-		return fmt.Errorf("failed to reset file pointer: %w", err)
-	}
 
 	var batch [][]interface{}
 	var batchSize int64
@@ -213,7 +231,7 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 
 	if isArray {
 		// Handle array of objects
-		decoder := json.NewDecoder(file)
+		decoder := json.NewDecoder(reader)
 		// Read opening bracket
 		_, err := decoder.Token()
 		if err != nil {
@@ -235,17 +253,14 @@ func importFile(db *sql.DB, filePath string, schema *Schema, baseInsertSQL strin
 			}
 		}
 	} else {
-		// Line-by-line processing.
-		//
-		// ReadBytes grows to fit the record
-		reader := bufio.NewReaderSize(file, readerBufSize)
+		// Line-by-line processing. ReadBytes grows to fit the record.
 
 		for {
 			// ReadBytes returns the final line and io.EOF together, so check for
 			// real errors first and handle EOF after the line is processed.
 			line, readErr := reader.ReadBytes('\n')
 			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				return fmt.Errorf("failed to read %s: %w", filePath, readErr)
+				return fmt.Errorf("failed to read %s: %w", entry.Name, readErr)
 			}
 
 			line = bytes.TrimRight(line, "\r\n")

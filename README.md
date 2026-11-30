@@ -408,7 +408,7 @@ vulncheck offline ipintel <3d|10d|30d> [--country=...] [--asn=...] [--cidr=...] 
 
 Local queries against synced indices. `sync --json` returns `{schema_version, action, selected, elapsed_seconds}`; `status --json` returns the cached-index array. Under `--no-interactive` the sync command refuses without an explicit `--add` / `--remove` / `--purge` (no picker prompt).
 
-Indices are stored in `data.db` (SQLite) in the indices directory. A sync builds each table alongside the existing one and swaps it in only once it is complete, so a failed sync leaves the previous copy usable. When a CLI upgrade changes a table's layout, the next `offline sync` rebuilds that index even if the upstream backup has not changed; until then, scans against it still work but are slower.
+Indices are stored in `data.db` (SQLite) in the indices directory. A sync verifies each downloaded backup against its published sha256 and imports it straight from the zip, without extracting it, so it needs free disk for the zip and the database but not the uncompressed data (35 GB for npm). It builds each table alongside the existing one and swaps it in only once it is complete, so a failed sync leaves the previous copy usable. When a CLI upgrade changes a table's layout, the next `offline sync` rebuilds that index even if the upstream backup has not changed; until then, scans against it still work but are slower.
 
 
 ### version

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,12 +17,6 @@ import (
 // was lost without an error - the symptom that caused #2580 (cpecve missing
 // ~50k of its ~1.6M records, including every linux_kernel 5.15.* row).
 func TestImportIndexBufferOverflow(t *testing.T) {
-	dir := t.TempDir()
-	indexDir := filepath.Join(dir, "cpecve")
-	if err := os.MkdirAll(indexDir, 0755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-
 	// Build a CVE list big enough that the encoded line clears 256KB.
 	// At ~14 bytes per CVE this gives ~400KB, well over the old ceiling.
 	largeCves := make([]string, 30_000)
@@ -43,18 +38,9 @@ func TestImportIndexBufferOverflow(t *testing.T) {
 		`{"part":"a","vendor":"after","product":"tail","version":"3.0","cves":["CVE-Z"]}`,
 	}
 
-	fixture := filepath.Join(indexDir, "data.json")
-	if err := os.WriteFile(fixture, []byte(strings.Join(records, "\n")+"\n"), 0644); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	backup := writeIndex(t, "cpecve", strings.Join(records, "\n")+"\n")
 
-	// Clean the table when we're done so unrelated cpecve tests aren't
-	// affected by whatever order they run in.
-	t.Cleanup(func() {
-		_, _ = testDB.Exec(`DROP TABLE IF EXISTS cpecve`)
-	})
-
-	if err := ImportIndex(fixture, indexDir, func(int) {}); err != nil {
+	if _, err := ImportIndex(backup, "cpecve", func(int) {}); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -80,22 +66,43 @@ func TestImportIndexBufferOverflow(t *testing.T) {
 	}
 }
 
-// writeIndex writes NDJSON records to a temp index dir and returns the dir.
+// writeIndex writes NDJSON records into a backup zip, as `offline sync`
+// downloads them, and returns its path.
 // The basename decides the schema: "osv" has none, so it gets the fallback
 // single-"data"-column table.
 func writeIndex(t *testing.T, index, contents string) string {
 	t.Helper()
-	indexDir := filepath.Join(t.TempDir(), index)
-	if err := os.MkdirAll(indexDir, 0755); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	return writeBackup(t, index, map[string]string{index + ".json": contents})
+}
+
+// writeBackup writes a backup zip holding files, named as in the archive.
+func writeBackup(t *testing.T, index string, files map[string]string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), index+".zip")
+	out, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create zip: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(indexDir, "data.json"), []byte(contents), 0644); err != nil {
-		t.Fatalf("write fixture: %v", err)
+	archive := zip.NewWriter(out)
+	for name, contents := range files {
+		w, err := archive.Create(name)
+		if err != nil {
+			t.Fatalf("add %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(contents)); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatalf("close file: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = testDB.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS %q`, index))
+		_, _ = testDB.Exec(fmt.Sprintf(`DROP TABLE IF EXISTS %q`, strings.ReplaceAll(index, "-", "_")))
 	})
-	return indexDir
+	return path
 }
 
 func fallbackRecord(t *testing.T, id string, padBytes int) string {
@@ -119,9 +126,9 @@ func TestImportIndexOversizedRecord(t *testing.T) {
 		// previous line and this was silently dropped.
 		fallbackRecord(t, "after", 10),
 	}
-	indexDir := writeIndex(t, "osv", strings.Join(records, "\n")+"\n")
+	backup := writeIndex(t, "osv", strings.Join(records, "\n")+"\n")
 
-	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+	if _, err := ImportIndex(backup, "osv", func(int) {}); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -153,14 +160,14 @@ func TestImportIndexFallbackFlushesBatches(t *testing.T) {
 	for i := range records {
 		records[i] = fallbackRecord(t, fmt.Sprintf("rec-%04d", i), 10)
 	}
-	indexDir := writeIndex(t, "osv", strings.Join(records, "\n")+"\n")
+	backup := writeIndex(t, "osv", strings.Join(records, "\n")+"\n")
 
 	// Each flush reports progress exactly once, so the callback count tells us
 	// whether the import streamed or buffered the whole file. Row counts alone
 	// cannot: the old code accumulated everything and flushed once at the end,
 	// which is correct but is the 12GB-of-heap behaviour we are fixing.
 	flushes := 0
-	if err := ImportIndex("", indexDir, func(int) { flushes++ }); err != nil {
+	if _, err := ImportIndex(backup, "osv", func(int) { flushes++ }); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -186,9 +193,9 @@ func TestImportIndexLineEndings(t *testing.T) {
 		fallbackRecord(t, "after-blank", 10) + "\n" +
 		"\r\n" +
 		fallbackRecord(t, "no-trailing-newline", 10) // deliberately unterminated
-	indexDir := writeIndex(t, "osv", contents)
+	backup := writeIndex(t, "osv", contents)
 
-	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+	if _, err := ImportIndex(backup, "osv", func(int) {}); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -222,9 +229,9 @@ func TestImportIndexPurlPackages(t *testing.T) {
 			`"vulnerabilities":[{"detection":"CVE-2099-0001","fixed_version":"1.0.1"}]}`,
 		`{"name":"benign","version":"1.0.0","purl":["pkg:pub/benign@1.0.0"],"cves":[]}`,
 	}
-	indexDir := writeIndex(t, "pub", strings.Join(records, "\n")+"\n")
+	backup := writeIndex(t, "pub", strings.Join(records, "\n")+"\n")
 
-	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+	if _, err := ImportIndex(backup, "pub", func(int) {}); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -283,12 +290,12 @@ func TestImportIndexFailureKeepsPreviousTable(t *testing.T) {
 	good := `{"name":"a","version":"1.0.0","purl":["pkg:pub/a@1.0.0"],"cves":["CVE-2099-0003"],` +
 		`"vulnerabilities":[{"detection":"CVE-2099-0003","fixed_version":"2.0.0"}]}`
 
-	if err := ImportIndex("", writeIndex(t, "pub", good+"\n"), func(int) {}); err != nil {
+	if _, err := ImportIndex(writeIndex(t, "pub", good+"\n"), "pub", func(int) {}); err != nil {
 		t.Fatalf("first ImportIndex: %v", err)
 	}
 
 	broken := writeIndex(t, "pub", good+"\n{not json\n")
-	if err := ImportIndex("", broken, func(int) {}); err == nil {
+	if _, err := ImportIndex(broken, "pub", func(int) {}); err == nil {
 		t.Fatal("expected the broken import to fail")
 	}
 
@@ -316,12 +323,12 @@ func TestImportIndexNVD(t *testing.T) {
 		`"descriptions":[{"lang":"en","value":"A & B <script>"}],` +
 		`"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.8}}]},` +
 		`"weaknesses":[{"source":"nvd@nist.gov","type":"Primary"}]}]}`
-	indexDir := writeIndex(t, "vulncheck-nvd2", record+"\n")
+	backup := writeIndex(t, "vulncheck-nvd2", record+"\n")
 	t.Cleanup(func() {
 		_, _ = testDB.Exec(`DROP TABLE IF EXISTS vulncheck_nvd2`)
 	})
 
-	if err := ImportIndex("", indexDir, func(int) {}); err != nil {
+	if _, err := ImportIndex(backup, "vulncheck-nvd2", func(int) {}); err != nil {
 		t.Fatalf("ImportIndex: %v", err)
 	}
 
@@ -341,5 +348,58 @@ func TestImportIndexNVD(t *testing.T) {
 	}
 	if cve.Weaknesses == nil || len(*cve.Weaknesses) != 1 {
 		t.Errorf("weaknesses did not round-trip: %+v", cve.Weaknesses)
+	}
+}
+
+// TestImportIndexFromArchive covers what is read from a backup zip: every
+// JSON file at its top level, whether an array or NDJSON, and nothing else.
+func TestImportIndexFromArchive(t *testing.T) {
+	row := func(name string) string {
+		return fmt.Sprintf(`{"name":%q,"version":"1.0.0","purl":["pkg:pub/%s@1.0.0"],"cves":["CVE-2099-0001"]}`, name, name)
+	}
+	array := "[" + row("a1") + "," + row("a2") + "]"
+	ndjson := row("n1") + "\n" + row("n2") + "\n" + row("n3") + "\n"
+	backup := writeBackup(t, "pub", map[string]string{
+		"pub-1.json":        array,
+		"pub-2.json":        ndjson,
+		"README.txt":        "not data",
+		"nested/pub-3.json": row("ignored"),
+	})
+
+	size, err := ImportIndex(backup, "pub", func(int) {})
+	if err != nil {
+		t.Fatalf("ImportIndex: %v", err)
+	}
+	if want := int64(len(array) + len(ndjson)); size != want {
+		t.Errorf("size: got %d, want %d", size, want)
+	}
+
+	var count int
+	if err := testDB.QueryRow(`SELECT COUNT(*) FROM pub`).Scan(&count); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 5 {
+		t.Errorf("expected 5 rows from the two top-level JSON files, got %d", count)
+	}
+}
+
+// TestImportIndexEmptyArchive guards against a backup with no data replacing
+// a good copy of the index with an empty table.
+func TestImportIndexEmptyArchive(t *testing.T) {
+	if _, err := ImportIndex(writeIndex(t, "osv", `{"id":"kept"}`+"\n"), "osv", func(int) {}); err != nil {
+		t.Fatalf("first ImportIndex: %v", err)
+	}
+
+	empty := writeBackup(t, "osv", map[string]string{"README.txt": "no data"})
+	if _, err := ImportIndex(empty, "osv", func(int) {}); err == nil {
+		t.Fatal("expected an archive with no JSON files to fail")
+	}
+
+	var count int
+	if err := testDB.QueryRow(`SELECT COUNT(*) FROM osv`).Scan(&count); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("expected the previous table to survive, got %d rows", count)
 	}
 }

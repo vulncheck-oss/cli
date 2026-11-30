@@ -1,9 +1,6 @@
 package utils
 
 import (
-	"archive/zip"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -300,80 +297,6 @@ func TestParseDate(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestUnzip(t *testing.T) {
-	// Create a temporary directory for the test
-	tempDir := os.TempDir()
-
-	// Create a test zip file
-	zipPath := filepath.Join(tempDir, "test.zip")
-	if err := createTestZip(zipPath); err != nil {
-		t.Fatalf("Failed to create test zip: %v", err)
-	}
-
-	// Create a destination directory with appropriate permissions
-	destDir := filepath.Join(tempDir, "dest")
-	err := os.MkdirAll(destDir, 0755)
-	if err != nil {
-		t.Fatalf("Failed to create destination directory: %v", err)
-	}
-
-	// Test the Unzip function
-	err = Unzip(zipPath, destDir)
-	if err != nil {
-		t.Fatalf("Unzip failed: %v", err)
-	}
-
-	// Check if files were extracted correctly
-	expectedFiles := []string{"file1.txt", "dir/file2.txt"}
-	for _, file := range expectedFiles {
-		path := filepath.Join(destDir, file)
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			t.Errorf("Expected file %s does not exist", file)
-		}
-	}
-}
-
-func createTestZip(zipPath string) error {
-	zipFile, err := os.Create(zipPath)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := zipFile.Close(); err != nil {
-			_ = err
-		}
-	}()
-
-	zipWriter := zip.NewWriter(zipFile)
-	defer func() {
-		if err := zipWriter.Close(); err != nil {
-			_ = err
-		}
-	}()
-
-	// Add a file to the root of the zip
-	file1, err := zipWriter.Create("file1.txt")
-	if err != nil {
-		return err
-	}
-	_, err = file1.Write([]byte("Content of file 1"))
-	if err != nil {
-		return err
-	}
-
-	// Add a file in a subdirectory
-	file2, err := zipWriter.Create("dir/file2.txt")
-	if err != nil {
-		return err
-	}
-	_, err = file2.Write([]byte("Content of file 2"))
-	if err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func TestFormatCVE(t *testing.T) {
