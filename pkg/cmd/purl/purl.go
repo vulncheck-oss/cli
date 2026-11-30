@@ -66,6 +66,9 @@ func singlePurl(cmd *cobra.Command, purl string, r *output.Renderer) error {
 	if err := ui.PurlMeta(response.PurlMeta()); err != nil {
 		return err
 	}
+	if research := response.GetData().ResearchAttributes; research != nil && research.IsMalicious {
+		r.Warn(i18n.C.PurlMalicious, purl, research.MaliciousSource)
+	}
 	if len(vulns) == 0 {
 		r.Info(i18n.C.PurlNoVulns, purl)
 		return nil

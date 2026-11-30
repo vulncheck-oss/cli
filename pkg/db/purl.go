@@ -16,11 +16,18 @@ import (
 )
 
 type PurlEntry struct {
-	Name            string                  `json:"name"`
-	Version         string                  `json:"version"`
-	Purl            []string                `json:"purl"`
-	CVEs            []string                `json:"cves"`
-	Vulnerabilities []sdk.PurlVulnerability `json:"vulnerabilities"`
+	Name               string                      `json:"name"`
+	Version            string                      `json:"version"`
+	Purl               []string                    `json:"purl"`
+	CVEs               []string                    `json:"cves"`
+	Vulnerabilities    []sdk.PurlVulnerability     `json:"vulnerabilities"`
+	ResearchAttributes *sdk.PurlResearchAttributes `json:"research_attributes,omitempty"`
+}
+
+// Malicious reports whether VulnCheck research flags this package version as
+// malicious.
+func (e PurlEntry) Malicious() bool {
+	return e.ResearchAttributes != nil && e.ResearchAttributes.IsMalicious
 }
 
 // purlKeyColumn holds each row's package identity (see purlKey), so a lookup
@@ -54,50 +61,80 @@ func purlKeyFromJSON(raw json.RawMessage) interface{} {
 	return nil
 }
 
-// keyedTables caches, per table, whether it was built with purlKeyColumn.
+// tableLayout records which of the columns added since the original layout a
+// purl table was built with.
+type tableLayout struct {
+	keyed    bool // has purlKeyColumn
+	research bool // has research_attributes
+}
+
+// layouts caches each table's layout.
 var (
-	keyedTablesMu sync.Mutex
-	keyedTables   = map[string]bool{}
+	layoutsMu sync.Mutex
+	layouts   = map[string]tableLayout{}
 )
 
-func hasPurlKey(db *sql.DB, tableName string) (bool, error) {
-	keyedTablesMu.Lock()
-	defer keyedTablesMu.Unlock()
+func layoutOf(db *sql.DB, tableName string) (tableLayout, error) {
+	layoutsMu.Lock()
+	defer layoutsMu.Unlock()
 
-	if keyed, ok := keyedTables[tableName]; ok {
-		return keyed, nil
+	if layout, ok := layouts[tableName]; ok {
+		return layout, nil
 	}
-	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, tableName, purlKeyColumn).Scan(&n); err != nil {
-		return false, fmt.Errorf("failed to inspect table %s: %w", tableName, err)
+	rows, err := db.Query(`SELECT name FROM pragma_table_info(?)`, tableName)
+	if err != nil {
+		return tableLayout{}, fmt.Errorf("failed to inspect table %s: %w", tableName, err)
 	}
-	keyedTables[tableName] = n > 0
-	return n > 0, nil
+	defer func() { _ = rows.Close() }()
+
+	var layout tableLayout
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return tableLayout{}, fmt.Errorf("failed to inspect table %s: %w", tableName, err)
+		}
+		switch name {
+		case purlKeyColumn:
+			layout.keyed = true
+		case "research_attributes":
+			layout.research = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return tableLayout{}, fmt.Errorf("failed to inspect table %s: %w", tableName, err)
+	}
+	layouts[tableName] = layout
+	return layout, nil
 }
 
 // forgetLayout drops the cached layout of a table that has just been rebuilt.
 func forgetLayout(tableName string) {
-	keyedTablesMu.Lock()
-	defer keyedTablesMu.Unlock()
-	delete(keyedTables, tableName)
+	layoutsMu.Lock()
+	defer layoutsMu.Unlock()
+	delete(layouts, tableName)
 }
 
 // queryPurlRows returns the rows for instance's package whose purl array
-// matches pattern.
+// matches pattern. Tables synced by an older CLI lack some columns; those read
+// as NULL until the next `offline sync` rebuilds the table.
 func queryPurlRows(db *sql.DB, tableName string, instance packageurl.PackageURL, pattern string) (*sql.Rows, error) {
-	keyed, err := hasPurlKey(db, tableName)
+	layout, err := layoutOf(db, tableName)
 	if err != nil {
 		return nil, err
 	}
 
-	if !keyed {
-		// Built by an older CLI, so there is no key to seek on and this reads
-		// the whole table. The next `offline sync` rebuilds it.
-		query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE purl LIKE ?", tableName)
+	research := "NULL"
+	if layout.research {
+		research = "research_attributes"
+	}
+
+	if !layout.keyed {
+		// No key to seek on, so this reads the whole table.
+		query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities, %s FROM `%s` WHERE purl LIKE ?", research, tableName)
 		return db.Query(query, pattern)
 	}
 
-	query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities FROM `%s` WHERE %s = ? AND purl LIKE ?", tableName, purlKeyColumn)
+	query := fmt.Sprintf("SELECT name, version, purl, cves, vulnerabilities, %s FROM `%s` WHERE %s = ? AND purl LIKE ?", research, tableName, purlKeyColumn)
 	return db.Query(query, purlKey(instance), pattern)
 }
 
@@ -162,7 +199,7 @@ func purlSearchExact(indexName string, instance packageurl.PackageURL) ([]PurlEn
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(result.Vulnerabilities) == 0 {
+		if len(result.Vulnerabilities) == 0 && !result.Malicious() {
 			continue
 		}
 		results = append(results, *result)
@@ -250,7 +287,7 @@ func purlSearchOS(indexName string, instance packageurl.PackageURL) ([]PurlEntry
 // scanPurlRow scans a single alpine/npm/… style row into a PurlEntry.
 func scanPurlRow(rows *sql.Rows) (*PurlEntry, error) {
 	var result PurlEntry
-	var purlJSON, cvesJSON, vulnerabilitiesJSON sql.NullString
+	var purlJSON, cvesJSON, vulnerabilitiesJSON, researchJSON sql.NullString
 
 	if err := rows.Scan(
 		&result.Name,
@@ -258,6 +295,7 @@ func scanPurlRow(rows *sql.Rows) (*PurlEntry, error) {
 		&purlJSON,
 		&cvesJSON,
 		&vulnerabilitiesJSON,
+		&researchJSON,
 	); err != nil {
 		return nil, fmt.Errorf("failed to scan row: %w", err)
 	}
@@ -275,6 +313,11 @@ func scanPurlRow(rows *sql.Rows) (*PurlEntry, error) {
 	if vulnerabilitiesJSON.Valid {
 		if err := json.Unmarshal([]byte(vulnerabilitiesJSON.String), &result.Vulnerabilities); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal vulnerabilities: %w", err)
+		}
+	}
+	if researchJSON.Valid {
+		if err := json.Unmarshal([]byte(researchJSON.String), &result.ResearchAttributes); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal research attributes: %w", err)
 		}
 	}
 

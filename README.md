@@ -395,6 +395,8 @@ Generates an SBOM for `<path>`, extracts PURLs, then either calls the vulncheck 
 
 The progress TUI is auto-suppressed whenever the renderer can't safely draw it (`--json`, `--no-interactive`, non-TTY, CI).
 
+Components VulnCheck research flags as malicious are listed after the findings, and under `malicious` (`purl`, `name`, `version`, `source`) in `--json` and `--file` output. A malicious package usually has no CVE, so it does not appear among the vulnerabilities.
+
 
 ### offline
 

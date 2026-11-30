@@ -72,7 +72,7 @@ var Schemas = []Schema{
 	},
 	{
 		Name:    "purl PM",
-		Version: 1,
+		Version: 2,
 		Indices: []string{
 			"cargo", "golang", "cocoapods", "hex", "npm", "gem", "pypi", "maven", "nuget", "composer", "hackage", "cran", "pub", "conan", "swift", "go", "dub", "elixir", "julia", "luarocks", "opam", "r", "vcpkg",
 		},
@@ -85,13 +85,14 @@ var Schemas = []Schema{
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
+			{Name: "research_attributes", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			// Derived at import from the purl array; see purlKey.
 			{Name: purlKeyColumn, Type: "TEXT", Index: true, NotNull: false},
 		},
 	},
 	{
 		Name:    "purl OS",
-		Version: 1,
+		Version: 2,
 		Indices: []string{
 			"alpine-purls", "rocky-purls", "debian-purls", "ubuntu-purls",
 		},
@@ -104,6 +105,7 @@ var Schemas = []Schema{
 			{Name: "licenses", Type: "TEXT", Index: false, NotNull: false, IsJSON: true}, // Add licenses
 			{Name: "cves", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			{Name: "vulnerabilities", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
+			{Name: "research_attributes", Type: "TEXT", Index: false, NotNull: false, IsJSON: true},
 			// Derived at import from the purl array; see purlKey.
 			{Name: purlKeyColumn, Type: "TEXT", Index: true, NotNull: false},
 			/*

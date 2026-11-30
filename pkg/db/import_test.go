@@ -221,13 +221,15 @@ func TestImportIndexLineEndings(t *testing.T) {
 }
 
 // TestImportIndexPurlPackages covers what a package-manager import keeps and
-// how it is found again: rows are looked up through purl_key, and a package
-// without CVEs is dropped.
+// how it is found again: rows are looked up through purl_key, a malicious
+// package is kept even without a CVE, and a package with neither is dropped.
 func TestImportIndexPurlPackages(t *testing.T) {
 	records := []string{
 		`{"name":"left-pad","version":"1.0.0","purl":["pkg:pub/left-pad@1.0.0"],"cves":["CVE-2099-0001"],` +
 			`"vulnerabilities":[{"detection":"CVE-2099-0001","fixed_version":"1.0.1"}]}`,
-		`{"name":"benign","version":"1.0.0","purl":["pkg:pub/benign@1.0.0"],"cves":[]}`,
+		`{"name":"evil","version":"6.6.6","purl":["pkg:pub/evil@6.6.6"],"cves":[],"vulnerabilities":[],` +
+			`"research_attributes":{"is_malicious":true,"malicious_source":"https://example.test/MAL-1.json"}}`,
+		`{"name":"benign","version":"1.0.0","purl":["pkg:pub/benign@1.0.0"],"cves":[],"research_attributes":{"eol":true}}`,
 	}
 	backup := writeIndex(t, "pub", strings.Join(records, "\n")+"\n")
 
@@ -239,8 +241,8 @@ func TestImportIndexPurlPackages(t *testing.T) {
 	if err := testDB.QueryRow(`SELECT COUNT(*) FROM pub`).Scan(&count); err != nil {
 		t.Fatalf("count: %v", err)
 	}
-	if count != 1 {
-		t.Errorf("expected the vulnerable package only, got %d rows", count)
+	if count != 2 {
+		t.Errorf("expected the vulnerable and malicious packages only, got %d rows", count)
 	}
 
 	// purl_key is the only index: purl is matched with LIKE '%...%', which
@@ -277,9 +279,20 @@ func TestImportIndexPurlPackages(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PURLSearch %s: %v", p, err)
 		}
-		if len(results) != 1 || len(results[0].Vulnerabilities) != 1 {
-			t.Errorf("%s: expected one entry with one vulnerability, got %+v", p, results)
+		if len(results) != 1 || len(results[0].Vulnerabilities) != 1 || results[0].Malicious() {
+			t.Errorf("%s: expected one non-malicious entry with one vulnerability, got %+v", p, results)
 		}
+	}
+
+	results, _, err := PURLSearch("pub", mustParsePurl("pkg:pub/evil@6.6.6"))
+	if err != nil {
+		t.Fatalf("PURLSearch evil: %v", err)
+	}
+	if len(results) != 1 || !results[0].Malicious() {
+		t.Fatalf("expected the malicious package to be found, got %+v", results)
+	}
+	if got := results[0].ResearchAttributes.MaliciousSource; got != "https://example.test/MAL-1.json" {
+		t.Errorf("malicious source: got %q", got)
 	}
 }
 

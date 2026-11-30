@@ -352,29 +352,42 @@ func mustParsePurl(s string) packageurl.PackageURL {
 	return purl
 }
 
-// TestPURLSearchLegacyTable covers a table synced by an older CLI, before
-// purl_key existed. Lookups must keep working, by a full scan, until the next
-// sync rebuilds it.
+// TestPURLSearchLegacyTable covers tables synced by an older CLI: one from
+// before purl_key existed, and one from before research_attributes did.
+// Lookups must keep working until the next sync rebuilds them.
 func TestPURLSearchLegacyTable(t *testing.T) {
-	if _, err := testDB.Exec(`CREATE TABLE hackage (name TEXT NOT NULL, version TEXT NOT NULL, purl TEXT NOT NULL, licenses TEXT, cves TEXT, vulnerabilities TEXT)`); err != nil {
-		t.Fatalf("create legacy table: %v", err)
+	const base = `name TEXT NOT NULL, version TEXT NOT NULL, purl TEXT NOT NULL, licenses TEXT, cves TEXT, vulnerabilities TEXT`
+	layouts := []struct {
+		name    string
+		columns string
+		insert  string
+	}{
+		{"unkeyed", base, `INSERT INTO hackage VALUES (?,?,?,?,?,?)`},
+		{"keyed without research", base + `, purl_key TEXT`, `INSERT INTO hackage VALUES (?,?,?,?,?,?,'pkg:hackage/aeson')`},
 	}
-	t.Cleanup(func() {
-		_, _ = testDB.Exec(`DROP TABLE IF EXISTS hackage`)
-		forgetLayout("hackage")
-	})
-	if _, err := testDB.Exec(`INSERT INTO hackage VALUES (?,?,?,?,?,?)`,
-		"aeson", "0.3.2.8", `["pkg:hackage/aeson@0.3.2.8"]`, `[]`, `["CVE-2099-0004"]`,
-		`[{"detection":"CVE-2099-0004","fixed_version":"0.4"}]`,
-	); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			if _, err := testDB.Exec(`CREATE TABLE hackage (` + layout.columns + `)`); err != nil {
+				t.Fatalf("create legacy table: %v", err)
+			}
+			t.Cleanup(func() {
+				_, _ = testDB.Exec(`DROP TABLE IF EXISTS hackage`)
+				forgetLayout("hackage")
+			})
+			if _, err := testDB.Exec(layout.insert,
+				"aeson", "0.3.2.8", `["pkg:hackage/aeson@0.3.2.8"]`, `[]`, `["CVE-2099-0004"]`,
+				`[{"detection":"CVE-2099-0004","fixed_version":"0.4"}]`,
+			); err != nil {
+				t.Fatalf("insert: %v", err)
+			}
 
-	results, _, err := PURLSearch("hackage", mustParsePurl("pkg:hackage/aeson@0.3.2.8"))
-	if err != nil {
-		t.Fatalf("PURLSearch: %v", err)
-	}
-	if len(results) != 1 || len(results[0].Vulnerabilities) != 1 {
-		t.Errorf("expected the legacy row to be found, got %+v", results)
+			results, _, err := PURLSearch("hackage", mustParsePurl("pkg:hackage/aeson@0.3.2.8"))
+			if err != nil {
+				t.Fatalf("PURLSearch: %v", err)
+			}
+			if len(results) != 1 || len(results[0].Vulnerabilities) != 1 || results[0].ResearchAttributes != nil {
+				t.Errorf("expected the legacy row to be found, got %+v", results)
+			}
+		})
 	}
 }

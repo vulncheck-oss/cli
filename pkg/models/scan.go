@@ -10,6 +10,21 @@ type ScanResult struct {
 	// Omitted when empty: this field alone must not change the document
 	// vulncheck-oss/action hashes to dedupe PR comments.
 	Unprocessed []UnprocessedComponent `json:"unprocessed,omitempty"`
+
+	// Omitted when empty, for the same reason as Unprocessed.
+	Malicious []MaliciousComponent `json:"malicious,omitempty"`
+}
+
+// MaliciousComponent is a component VulnCheck research flags as malicious. A
+// malicious package usually has no CVE, so it never appears in
+// Vulnerabilities and has to be reported on its own.
+type MaliciousComponent struct {
+	Purl    string `json:"purl"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+
+	// Where the finding came from, e.g. an OpenSSF malicious-packages report.
+	Source string `json:"source,omitempty"`
 }
 
 // UnprocessedComponent is a component the scan could not assess, and why. These
