@@ -17,24 +17,34 @@ type versionInfo struct {
 	ChangelogURL  string `json:"changelog_url"`
 }
 
+// Short describes the version output; the root command's --version flag
+// reuses it.
+const Short = "Show the current version, build date, and changelog URL"
+
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: "Show the current version, build date, and changelog URL",
+		Short: Short,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			r := output.FromCmd(cmd)
-			if r.IsJSON() {
-				return r.JSON(versionInfo{
-					SchemaVersion: output.SchemaVersion,
-					Version:       build.Version,
-					BuildDate:     build.Date,
-					ChangelogURL:  session.ChangelogURL(build.Version),
-				})
-			}
-			r.Println(session.VersionFormat(build.Version, build.Date))
-			return nil
+			return Run(cmd)
 		},
 	}
 	session.DisableAuthCheck(cmd)
 	return cmd
+}
+
+// Run prints the version, as `vulncheck version` and `vulncheck --version`
+// both do.
+func Run(cmd *cobra.Command) error {
+	r := output.FromCmd(cmd)
+	if r.IsJSON() {
+		return r.JSON(versionInfo{
+			SchemaVersion: output.SchemaVersion,
+			Version:       build.Version,
+			BuildDate:     build.Date,
+			ChangelogURL:  session.ChangelogURL(build.Version),
+		})
+	}
+	r.Println(session.VersionFormat(build.Version, build.Date))
+	return nil
 }

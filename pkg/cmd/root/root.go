@@ -69,7 +69,9 @@ func NewCmdRoot() *cobra.Command {
 			r := rendererFromCmd(cmd)
 			cmd.SetContext(output.WithContext(cmd.Context(), r))
 
-			if session.IsAuthCheckEnabled(cmd) && cmd.Parent().Name() != "completion" && !session.CheckAuth() {
+			// The root command itself only prints help or the version, so
+			// it never needs a token.
+			if cmd.HasParent() && session.IsAuthCheckEnabled(cmd) && cmd.Parent().Name() != "completion" && !session.CheckAuth() {
 				// Auth help is human guidance, not payload — route to stderr
 				// (or suppress when --json so callers see only the JSON error).
 				if !r.IsJSON() {
@@ -79,6 +81,14 @@ func NewCmdRoot() *cobra.Command {
 			}
 
 			return nil
+		},
+		// Runnable only so that `vulncheck --version` works; without the flag
+		// this shows help, as running vulncheck with no command always has.
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if showVersion, _ := cmd.Flags().GetBool("version"); showVersion {
+				return version.Run(cmd)
+			}
+			return cmd.Help()
 		},
 	}
 
@@ -90,6 +100,7 @@ func NewCmdRoot() *cobra.Command {
 	cmd.PersistentFlags().Bool("quiet", false, "Suppress informational output (errors and payloads still render)")
 	cmd.PersistentFlags().Bool("no-color", false, "Disable ANSI colour output (also honours NO_COLOR env)")
 	cmd.PersistentFlags().Bool("no-interactive", false, "Disable TUI prompts and confirmations; required for headless / CI use")
+	cmd.Flags().Bool("version", false, version.Short)
 
 	cmd.AddGroup(&cobra.Group{
 		ID:    "core",

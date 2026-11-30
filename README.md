@@ -413,9 +413,10 @@ Local queries against synced indices. `sync --json` returns `{schema_version, ac
 
 ```
 vulncheck version [--json]
+vulncheck --version [--json]
 ```
 
-`--json` returns `{schema_version, version, build_date, changelog_url}` — the canonical probe for agents.
+`vulncheck --version` is identical to `vulncheck version`. `--json` returns `{schema_version, version, build_date, changelog_url}` — the canonical probe for agents.
 
 
 ### upgrade
