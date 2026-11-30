@@ -240,14 +240,28 @@ func importZipEntry(db *sql.DB, entry *zip.File, schema *Schema, baseInsertSQL s
 
 		// Read array elements
 		for decoder.More() {
-			start := decoder.InputOffset()
-			var entry map[string]json.RawMessage
-			if err := decoder.Decode(&entry); err != nil {
+			var raw json.RawMessage
+			if err := decoder.Decode(&raw); err != nil {
 				return fmt.Errorf("failed to decode JSON object: %w", err)
 			}
 
+			// As in the line-by-line fast path below, the fallback schema stores
+			// each element whole. Mapping it onto columns instead looked for a
+			// "data" field, so every row of an array file such as
+			// vulncheck-kev's was skipped.
+			if isFallback(schema) {
+				if err := add([]interface{}{string(raw)}, int64(len(raw))); err != nil {
+					return err
+				}
+				continue
+			}
+
+			var entry map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &entry); err != nil {
+				return fmt.Errorf("failed to decode JSON object: %w", err)
+			}
 			if values, err := processEntry(entry, schema); err == nil {
-				if err := add(values, decoder.InputOffset()-start); err != nil {
+				if err := add(values, int64(len(raw))); err != nil {
 					return err
 				}
 			}
@@ -266,7 +280,7 @@ func importZipEntry(db *sql.DB, entry *zip.File, schema *Schema, baseInsertSQL s
 			line = bytes.TrimRight(line, "\r\n")
 			if len(line) > 0 {
 				// Fast path for fallback schema
-				if len(schema.Columns) == 1 && schema.Columns[0].Name == "data" {
+				if isFallback(schema) {
 					if !json.Valid(line) {
 						return fmt.Errorf("invalid JSON")
 					}
@@ -387,6 +401,11 @@ func firstDescription(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	return *descriptions[0].Value, true
+}
+
+// isFallback reports whether schema stores each record whole in one data column.
+func isFallback(schema *Schema) bool {
+	return len(schema.Columns) == 1 && schema.Columns[0].Name == "data"
 }
 
 func executeBatch(db *sql.DB, baseSQL string, batch [][]interface{}) error {

@@ -403,3 +403,32 @@ func TestImportIndexEmptyArchive(t *testing.T) {
 		t.Errorf("expected the previous table to survive, got %d rows", count)
 	}
 }
+
+// TestImportIndexFallbackArray covers an array-format file under the fallback
+// schema, as vulncheck-kev's backup is. Each element used to be mapped onto
+// the single "data" column by name, found no such field, and was skipped, so
+// the sync succeeded with an empty table.
+func TestImportIndexFallbackArray(t *testing.T) {
+	backup := writeIndex(t, "osv", `[{"id":"k1","cveID":["CVE-2099-0001"]},{"id":"k2"}]`)
+
+	if _, err := ImportIndex(backup, "osv", func(int) {}); err != nil {
+		t.Fatalf("ImportIndex: %v", err)
+	}
+
+	var ids []string
+	rows, err := testDB.Query(`SELECT json_extract(data, '$.id') FROM osv ORDER BY 1`)
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	if want := []string{"k1", "k2"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("rows: got %v, want %v", ids, want)
+	}
+}
