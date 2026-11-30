@@ -2,10 +2,14 @@ package root
 
 import (
 	"bytes"
-	"github.com/spf13/cobra"
-	"github.com/vulncheck-oss/cli/pkg/i18n"
+	"io"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/vulncheck-oss/cli/pkg/config"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
 
 func Test_AuthCommand(t *testing.T) {
@@ -109,4 +113,42 @@ func setRootActual(args ...string) (*bytes.Buffer, *cobra.Command) {
 	argsArray = append(argsArray, args...)
 	root.SetArgs(argsArray)
 	return actual, root
+}
+
+// Test_VersionFlag checks that `vulncheck --version` prints exactly what
+// `vulncheck version` does, in both output modes, and needs no token.
+func Test_VersionFlag(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv(config.EnvToken, "")
+	t.Setenv(config.EnvTokenAPI, "")
+
+	for _, mode := range [][]string{nil, {"--json"}} {
+		want := runCapturingStdout(t, append([]string{"version"}, mode...)...)
+		got := runCapturingStdout(t, append([]string{"--version"}, mode...)...)
+		if want == "" || got != want {
+			t.Errorf("--version %v: got %q, want %q", mode, got, want)
+		}
+	}
+}
+
+// runCapturingStdout runs the root command with args and returns what it
+// wrote to stdout, which the renderer writes to directly.
+func runCapturingStdout(t *testing.T, args ...string) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+
+	_, root := setRootActual(args...)
+	runErr := root.Execute()
+	_ = w.Close()
+	out, _ := io.ReadAll(r)
+	if runErr != nil {
+		t.Fatalf("%v: %v", args, runErr)
+	}
+	return string(out)
 }
