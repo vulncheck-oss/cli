@@ -1,6 +1,8 @@
 package indices
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/output"
 	"github.com/vulncheck-oss/cli/pkg/config"
@@ -22,16 +24,23 @@ func Command() *cobra.Command {
 }
 
 func List() *cobra.Command {
+	var view string
+
 	cmd := &cobra.Command{
 		Use:   "list <search>",
 		Short: i18n.C.ListIndicesShort,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 
-			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetIndices()
+			if view != "" && view != "basic" && view != "full" {
+				return fmt.Errorf("invalid --view %q: want basic or full", view)
+			}
+
+			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetIndicesView(view)
 			if err != nil {
 				return err
 			}
+			full := view == "full"
 
 			if len(args) > 0 && args[0] != "" {
 				indices := response.GetData()
@@ -40,7 +49,7 @@ func List() *cobra.Command {
 					return r.JSON(rows)
 				}
 				r.Info(i18n.C.ListIndicesSearch, len(rows), args[0])
-				return ui.IndicesList(indices, args[0])
+				return ui.IndicesList(indices, args[0], full)
 			}
 
 			if r.IsJSON() {
@@ -48,9 +57,11 @@ func List() *cobra.Command {
 			}
 
 			r.Info(i18n.C.ListIndicesFull, len(response.GetData()))
-			return ui.IndicesList(response.GetData(), "")
+			return ui.IndicesList(response.GetData(), "", full)
 		},
 	}
+
+	cmd.Flags().StringVar(&view, "view", "", i18n.C.FlagIndicesView)
 
 	return cmd
 }

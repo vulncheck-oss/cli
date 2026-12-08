@@ -135,10 +135,10 @@ func BackupsList(backups []sdk.BackupsMeta) error {
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Name", "Description").Width(TermWidth())
+		Headers("Name", "Title").Width(TermWidth())
 
 	for _, b := range backups {
-		t.Row(b.Name, b.Description)
+		t.Row(b.Name, b.Title)
 	}
 
 	fmt.Println(t)

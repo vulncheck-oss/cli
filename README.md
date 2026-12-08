@@ -255,11 +255,11 @@ vulncheck token browse
 ### indices
 
 ```
-vulncheck indices list [<search>]
+vulncheck indices list [<search>] [--view basic|full]
 vulncheck indices browse [<search>]
 ```
 
-Lists (or interactively browses) the catalogue of available indices. `list` accepts a fuzzy search term.
+Lists (or interactively browses) the catalogue of available indices, each with its name and title. `list` accepts a search term, matched against the name and title. `list --view full` adds each index's description: what one record is, where the data comes from and what is in it.
 
 
 ### index

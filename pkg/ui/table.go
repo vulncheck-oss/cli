@@ -57,15 +57,20 @@ func (m tableModel) View() string {
 	return baseStyle.Render(m.table.View())
 }
 
+// indexMatches reports whether search is empty or in the index's name or title.
+func indexMatches(index sdk.IndicesMeta, search string) bool {
+	return search == "" || strings.Contains(index.Name, search) || strings.Contains(index.Title, search)
+}
+
 func IndicesRows(indices []sdk.IndicesMeta, search string) []table.Row {
 	var rows []table.Row
 	for _, index := range indices {
-		if search != "" && !strings.Contains(index.Name, search) && !strings.Contains(index.Description, search) {
+		if !indexMatches(index, search) {
 			continue
 		}
 		rows = append(rows, table.Row{
 			index.Name,
-			index.Description,
+			index.Title,
 			index.Href,
 		})
 	}
@@ -75,7 +80,7 @@ func IndicesRows(indices []sdk.IndicesMeta, search string) []table.Row {
 func IndicesBrowse(indices []sdk.IndicesMeta, search string) (string, error) {
 	columns := []table.Column{
 		{Title: "Name", Width: 20},
-		{Title: "Description", Width: TermWidth() - 52},
+		{Title: "Title", Width: TermWidth() - 52},
 		{Title: "URL", Width: 20},
 	}
 
@@ -179,18 +184,28 @@ func TokensList(tokens []sdk.TokenData) error {
 	return nil
 }
 
-func IndicesList(indices []sdk.IndicesMeta, search string) error {
+// IndicesList prints the indices as a table. With full (view=full) it adds
+// the Description column.
+func IndicesList(indices []sdk.IndicesMeta, search string, full bool) error {
+	headers := []string{"Name", "Title", "Href"}
+	if full {
+		headers = []string{"Name", "Title", "Description", "Href"}
+	}
 
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Name", "Description", "Href").Width(TermWidth())
+		Headers(headers...).Width(TermWidth())
 
 	for _, index := range indices {
-		if search != "" && !strings.Contains(index.Name, search) && !strings.Contains(index.Description, search) {
+		if !indexMatches(index, search) {
 			continue
 		}
-		t.Row(index.Name, index.Description, index.Href)
+		if full {
+			t.Row(index.Name, index.Title, index.Description, index.Href)
+		} else {
+			t.Row(index.Name, index.Title, index.Href)
+		}
 	}
 
 	fmt.Println(t)

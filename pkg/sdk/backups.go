@@ -6,7 +6,10 @@ import (
 )
 
 type BackupsMeta struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Title is the index's short human-readable title.
+	Title string `json:"title"`
+	// Description repeats the title; the API deprecates it, so read Title.
 	Description string `json:"description"`
 	Href        string `json:"href"`
 }
