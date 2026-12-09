@@ -1,0 +1,350 @@
+package packages
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/vulncheck-oss/cli/internal/errs"
+	"github.com/vulncheck-oss/cli/internal/output"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
+	"github.com/vulncheck-oss/cli/pkg/sdk"
+)
+
+func init() { i18n.Init() }
+
+const (
+	log4jRow = `{"purl":"pkg:maven/org.apache.logging.log4j/log4j-core","ecosystem":"maven","kind":"language","status":"affected"}`
+	debRow   = `{"purl":"pkg:deb/debian/apache-log4j2","ecosystem":"debian","kind":"os","status":"affected"}`
+	coverage = `[{"ecosystem":"maven","covered":true,"source_packages":1},` +
+		`{"ecosystem":"debian","covered":true,"source_packages":1},` +
+		`{"ecosystem":"vcpkg","covered":false,"source_packages":null}]`
+)
+
+// page is one response body: rows, the next cursor (or null) and the coverage.
+func page(next string, rows ...string) string {
+	cursor := "null"
+	if next != "" {
+		cursor = fmt.Sprintf("%q", next)
+	}
+	return fmt.Sprintf(`{"_meta":{"timestamp":"2026-12-08T00:00:00Z","query":{"id":"CVE-2021-44228","binary":false},`+
+		`"total_documents":%d,"next_cursor":%s,"coverage":%s},"data":[%s]}`,
+		len(rows), cursor, coverage, strings.Join(rows, ","))
+}
+
+// run executes `affected-by <args>` against a fake API and returns stdout and
+// stderr. The fake is reached through the command's connector, so no
+// process-wide state changes and tests run in parallel.
+func run(t *testing.T, handler http.HandlerFunc, args ...string) (string, string, error) {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	var stdout, stderr bytes.Buffer
+	renderer := output.New(output.Options{Mode: output.ModeJSON, Stdout: &stdout, Stderr: &stderr})
+
+	cmd := affectedBy(func(ctx context.Context) *sdk.Client {
+		return sdk.Connect(srv.URL, "vulncheck_test_token").WithContext(ctx)
+	})
+	cmd.SetArgs(args)
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	err := cmd.ExecuteContext(output.WithContext(context.Background(), renderer))
+	return stdout.String(), stderr.String(), err
+}
+
+// queries records every query string the fake API receives, in order.
+type queries struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (q *queries) add(r *http.Request) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.got = append(q.got, r.URL.RawQuery)
+}
+
+func TestCommandStructure(t *testing.T) {
+	t.Parallel()
+
+	cmd := Command()
+	assert.Equal(t, "packages", cmd.Name())
+	assert.Equal(t, []string{"pkgs"}, cmd.Aliases)
+	assert.True(t, cmd.Hidden, "hidden from help until the docs ship")
+
+	sub, _, err := cmd.Find([]string{"affected"})
+	require.NoError(t, err)
+	assert.Equal(t, "affected-by", sub.Name())
+	assert.Equal(t, []string{"affected"}, sub.Aliases)
+	assert.NotEmpty(t, sub.Short)
+	assert.NotEmpty(t, sub.Example)
+}
+
+// --release and --per-binary only ever change distro rows. The help says so,
+// or a language-ecosystem user reads an unchanged result as a bug.
+func TestDistroOnlyFlagsSayDistrosOnly(t *testing.T) {
+	t.Parallel()
+
+	cmd := AffectedBy()
+	for _, name := range []string{"release", "per-binary"} {
+		flag := cmd.Flags().Lookup(name)
+		require.NotNil(t, flag, name)
+		assert.Contains(t, flag.Usage, "distros only", name)
+	}
+}
+
+func TestArgs(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		args    []string
+		wantErr bool
+	}{
+		"no CVE":       {nil, true},
+		"one CVE":      {[]string{"CVE-2021-44228"}, false},
+		"two CVEs":     {[]string{"CVE-2021-44228", "CVE-2023-0286"}, true},
+		"three values": {[]string{"a", "b", "c"}, true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := AffectedBy()
+			err := cmd.Args(cmd, tt.args)
+			if !tt.wantErr {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, errs.KindValidation, errs.Classify(err).Kind)
+		})
+	}
+}
+
+func TestFlagsReachTheWire(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		args      []string
+		wantQuery string
+	}{
+		"no flags send nothing": {
+			nil, "",
+		},
+		"ecosystems repeated and comma-separated are joined": {
+			[]string{"--ecosystem", "maven,pypi", "--ecosystem", "debian"}, "ecosystem=maven%2Cpypi%2Cdebian",
+		},
+		"status, limit and cursor are sent unchanged": {
+			[]string{"--status", "all", "--limit", "5", "--cursor", "abc"}, "cursor=abc&limit=5&status=all",
+		},
+		"per-binary and release are sent as binary and release": {
+			[]string{"--ecosystem", "debian", "--release", "12", "--per-binary"}, "binary=true&ecosystem=debian&release=12",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotQuery string
+			_, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+				_, _ = fmt.Fprint(w, page("", log4jRow))
+			}, append([]string{"CVE-2021-44228"}, tt.args...)...)
+			require.NoError(t, err)
+			assert.Equal(t, "/package-intel/v1/vulnerabilities/CVE-2021-44228/packages", gotPath)
+			assert.Equal(t, tt.wantQuery, gotQuery)
+		})
+	}
+}
+
+func TestOutput(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stdout holds only the rows; stderr the count, cursor and coverage", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, err := run(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, page("tok123", log4jRow, debRow))
+		}, "CVE-2021-44228")
+		require.NoError(t, err)
+
+		assert.JSONEq(t, "["+log4jRow+","+debRow+"]", stdout)
+		assert.Contains(t, stderr, "2 packages")
+		assert.Contains(t, stderr, "Next page: --cursor tok123")
+		assert.Contains(t, stderr, "Coverage: 2 of 3 ecosystems covered")
+		assert.Contains(t, stderr, "Not covered: vcpkg")
+	})
+
+	t.Run("--full puts the whole response on stdout", func(t *testing.T) {
+		t.Parallel()
+		body := page("tok123", log4jRow)
+		stdout, _, err := run(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, body)
+		}, "CVE-2021-44228", "--full")
+		require.NoError(t, err)
+		assert.JSONEq(t, body, stdout)
+	})
+
+	t.Run("an empty page is an empty array", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, err := run(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, page(""))
+		}, "CVE-2021-44228")
+		require.NoError(t, err)
+		assert.JSONEq(t, "[]", stdout)
+		assert.Contains(t, stderr, "0 packages")
+		assert.NotContains(t, stderr, "Next page")
+	})
+}
+
+func TestAll(t *testing.T) {
+	t.Parallel()
+
+	t.Run("walks every page and emits one array", func(t *testing.T) {
+		t.Parallel()
+		var q queries
+		stdout, stderr, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+			q.add(r)
+			if r.URL.Query().Get("cursor") == "" {
+				_, _ = fmt.Fprint(w, page("p2", log4jRow))
+				return
+			}
+			_, _ = fmt.Fprint(w, page("", debRow))
+		}, "CVE-2021-44228", "--all", "--ecosystem", "maven,debian")
+		require.NoError(t, err)
+
+		assert.JSONEq(t, "["+log4jRow+","+debRow+"]", stdout)
+		assert.Equal(t, []string{"ecosystem=maven%2Cdebian", "cursor=p2&ecosystem=maven%2Cdebian"}, q.got,
+			"every page keeps the filters")
+		assert.Contains(t, stderr, "2 packages across 2 pages")
+		assert.NotContains(t, stderr, "Next page")
+	})
+
+	t.Run("--full keeps the envelope, with every row and the last page's _meta", func(t *testing.T) {
+		t.Parallel()
+		stdout, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("cursor") == "" {
+				_, _ = fmt.Fprint(w, page("p2", log4jRow))
+				return
+			}
+			_, _ = fmt.Fprint(w, page("", debRow))
+		}, "CVE-2021-44228", "--all", "--full")
+		require.NoError(t, err)
+
+		want := strings.Replace(page("", debRow), `"data":[`+debRow+`]`, `"data":[`+log4jRow+","+debRow+`]`, 1)
+		assert.JSONEq(t, want, stdout)
+	})
+
+	stops := map[string]http.HandlerFunc{
+		"stops on a cursor that does not advance": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, page("stuck", log4jRow))
+		},
+		"stops on an empty page": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("cursor") == "" {
+				_, _ = fmt.Fprint(w, page("p2", log4jRow))
+				return
+			}
+			_, _ = fmt.Fprint(w, page("p3"))
+		},
+	}
+	for name, handler := range stops {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var q queries
+			stdout, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+				q.add(r)
+				handler(w, r)
+			}, "CVE-2021-44228", "--all")
+			require.NoError(t, err)
+			assert.Len(t, q.got, 2)
+			assert.Equal(t, 1, strings.Count(stdout, "log4j-core"))
+		})
+	}
+
+	t.Run("cannot be combined with --cursor", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		_, _, err := run(t, func(http.ResponseWriter, *http.Request) { called = true },
+			"CVE-2021-44228", "--all", "--cursor", "abc")
+		require.ErrorContains(t, err, "[all cursor] were all set")
+		assert.False(t, called, "a rejected flag combination makes no request")
+	})
+}
+
+func TestErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		status   int
+		body     string
+		wantKind errs.Kind
+		wantHint bool
+	}{
+		"402 role_required says the entitlement is missing": {
+			http.StatusPaymentRequired,
+			`{"error":true,"errors":["the Package Intelligence role is required"],"code":"role_required"}`,
+			errs.KindAuthInvalid, true,
+		},
+		"402 without the code carries no entitlement hint": {
+			http.StatusPaymentRequired,
+			`{"error":true,"errors":["payment required"]}`,
+			errs.KindAuthInvalid, false,
+		},
+		"422 id_invalid is a bad request": {
+			http.StatusUnprocessableEntity,
+			`{"error":true,"errors":["\"GHSA-x\" is not a CVE id"],"code":"id_invalid"}`,
+			errs.KindBadRequest, false,
+		},
+		"400 query_invalid is a bad request": {
+			http.StatusBadRequest,
+			`{"error":true,"errors":["release \"bookworm\": want one of 11, 12, 13"],"code":"query_invalid"}`,
+			errs.KindBadRequest, false,
+		},
+		"404 not_found is not found": {
+			http.StatusNotFound,
+			`{"error":true,"errors":["no vulnerability CVE-1999-0001"],"code":"not_found"}`,
+			errs.KindNotFound, false,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			_, _, err := run(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = fmt.Fprint(w, tt.body)
+			}, "CVE-2021-44228")
+			require.Error(t, err)
+
+			classified := errs.Classify(err)
+			assert.Equal(t, tt.wantKind, classified.Kind)
+			assert.Equal(t, tt.status, classified.HTTPStatus)
+			if tt.wantHint {
+				assert.Equal(t, i18n.C.PackagesHintRoleRequired, classified.Hint)
+			} else {
+				assert.Empty(t, classified.Hint)
+			}
+		})
+	}
+
+	t.Run("a role_required on a later page keeps the hint", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("cursor") == "" {
+				_, _ = fmt.Fprint(w, page("p2", log4jRow))
+				return
+			}
+			w.WriteHeader(http.StatusPaymentRequired)
+			_, _ = fmt.Fprint(w, `{"error":true,"errors":["role required"],"code":"role_required"}`)
+		}, "CVE-2021-44228", "--all")
+		require.Error(t, err)
+		assert.Equal(t, i18n.C.PackagesHintRoleRequired, errs.Classify(err).Hint)
+	})
+}

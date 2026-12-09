@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestHandleErrorResponse(t *testing.T) {
@@ -118,5 +121,28 @@ func TestMetaErrorKeepsAnExplicitErrorsArray(t *testing.T) {
 	}
 	if len(metaError.Errors) != 1 || metaError.Errors[0] != "real message" {
 		t.Errorf("Errors = %#v, want [real message]", metaError.Errors)
+	}
+}
+
+// The /package-intel/v1 body is the v3 shape plus a machine-readable code.
+// Code is kept beside the messages; bodies without one leave it empty.
+func TestMetaErrorDecodesTheCode(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		body string
+		want string
+	}{
+		"package-intel role_required":           {`{"error":true,"errors":["the Package Intelligence role is required"],"code":"role_required"}`, "role_required"},
+		"package-intel id_invalid with details": {`{"error":true,"errors":["not a CVE id"],"code":"id_invalid","details":{"id":"x"}}`, "id_invalid"},
+		"v3 shape has no code":                  {`{"error":true,"errors":["unauthorized"]}`, ""},
+		"v4 string shape has no code":           {`{"error":"feed not found"}`, ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var metaError MetaError
+			require.NoError(t, json.Unmarshal([]byte(tt.body), &metaError))
+			assert.Equal(t, tt.want, metaError.Code)
+		})
 	}
 }

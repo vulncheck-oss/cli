@@ -59,6 +59,10 @@ type Client struct {
 type MetaError struct {
 	Error  bool     `json:"error"`
 	Errors []string `json:"errors"`
+	// Code is the machine-readable error code the /package-intel/v1 routes add
+	// (role_required, id_invalid, query_invalid, not_found, ...). Empty on
+	// endpoints that send none.
+	Code string `json:"code,omitempty"`
 }
 
 type ReqError struct {
