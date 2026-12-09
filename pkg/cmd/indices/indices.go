@@ -43,13 +43,12 @@ func List() *cobra.Command {
 			full := view == "full"
 
 			if len(args) > 0 && args[0] != "" {
-				indices := response.GetData()
-				rows := ui.IndicesRows(indices, args[0])
+				matches := ui.MatchingIndices(response.GetData(), args[0])
 				if r.IsJSON() {
-					return r.JSON(rows)
+					return r.JSON(matches)
 				}
-				r.Info(i18n.C.ListIndicesSearch, len(rows), args[0])
-				return ui.IndicesList(indices, args[0], full)
+				r.Info(i18n.C.ListIndicesSearch, len(matches), args[0])
+				return ui.IndicesList(matches, "", full)
 			}
 
 			if r.IsJSON() {
@@ -86,11 +85,7 @@ func Browse() *cobra.Command {
 				if len(args) > 0 {
 					search = args[0]
 				}
-				indices := response.GetData()
-				if search != "" {
-					return r.JSON(ui.IndicesRows(indices, search))
-				}
-				return r.JSON(indices)
+				return r.JSON(ui.MatchingIndices(response.GetData(), search))
 			}
 			search := ""
 			if len(args) > 0 && args[0] != "" {

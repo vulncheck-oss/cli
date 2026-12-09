@@ -62,12 +62,22 @@ func indexMatches(index sdk.IndicesMeta, search string) bool {
 	return search == "" || strings.Contains(index.Name, search) || strings.Contains(index.Title, search)
 }
 
+// MatchingIndices returns the indices whose name or title contains search, in order:
+// every index when search is empty. They are the API's entries as they came, so --json
+// output keeps every field (description too, with --view full).
+func MatchingIndices(indices []sdk.IndicesMeta, search string) []sdk.IndicesMeta {
+	matches := []sdk.IndicesMeta{}
+	for _, index := range indices {
+		if indexMatches(index, search) {
+			matches = append(matches, index)
+		}
+	}
+	return matches
+}
+
 func IndicesRows(indices []sdk.IndicesMeta, search string) []table.Row {
 	var rows []table.Row
-	for _, index := range indices {
-		if !indexMatches(index, search) {
-			continue
-		}
+	for _, index := range MatchingIndices(indices, search) {
 		rows = append(rows, table.Row{
 			index.Name,
 			index.Title,
