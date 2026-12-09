@@ -138,6 +138,8 @@ func advisoryCommand() *cobra.Command {
 		Short: i18n.C.BackupAdvisoryShort,
 	}
 
+	var listView string
+
 	cmdList := &cobra.Command{
 		Use:   "list",
 		Short: i18n.C.BackupAdvisoryListShort,
@@ -145,7 +147,7 @@ func advisoryCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 
-			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetAdvisoryBackups()
+			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetAdvisoryBackupsView(listView)
 			if err != nil {
 				return err
 			}
@@ -158,7 +160,7 @@ func advisoryCommand() *cobra.Command {
 			}
 
 			r.Info(i18n.C.BackupAdvisoryListFull, len(response.GetData()))
-			return ui.AdvisoryBackupsList(response.GetData())
+			return ui.AdvisoryBackupsList(response.GetData(), listView == "full")
 		},
 	}
 
@@ -248,6 +250,8 @@ func advisoryCommand() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmdList.Flags().StringVar(&listView, "view", "", i18n.C.FlagListView)
 
 	cmd.AddCommand(cmdList)
 	cmd.AddCommand(cmdUrl)

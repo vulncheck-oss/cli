@@ -144,7 +144,9 @@ func Command() *cobra.Command {
 // `vulncheck index list`. Keeping the CLI self-consistent was judged the more
 // useful of the two consistencies.
 func Feeds() *cobra.Command {
-	return &cobra.Command{
+	var view string
+
+	cmd := &cobra.Command{
 		Use:   "feeds [search]",
 		Short: i18n.C.AdvisoryFeedsShort,
 		Args:  cobra.MaximumNArgs(1),
@@ -157,7 +159,7 @@ func Feeds() *cobra.Command {
 			}
 
 			client := session.ConnectWithContext(cmd.Context(), config.Token())
-			response, err := client.GetAdvisoryFeeds()
+			response, err := client.GetAdvisoryFeedsView(view)
 			if err != nil {
 				return err
 			}
@@ -187,9 +189,13 @@ func Feeds() *cobra.Command {
 			} else {
 				r.Info(i18n.C.AdvisoryFeedsFull, len(rows))
 			}
-			return ui.AdvisoryFeedsList(rows, withBackups)
+			return ui.AdvisoryFeedsList(rows, withBackups, view == "full")
 		},
 	}
+
+	cmd.Flags().StringVar(&view, "view", "", i18n.C.FlagListView)
+
+	return cmd
 }
 
 func List() *cobra.Command {

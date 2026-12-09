@@ -6,7 +6,12 @@ import (
 )
 
 type IndicesMeta struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// Title is the index's short human-readable title.
+	Title string `json:"title"`
+	// Description is the index's prose description with view=full. With
+	// view=basic the API repeats the title here; that use is deprecated, so
+	// read Title instead.
 	Description string `json:"description"`
 	Href        string `json:"href"`
 }
@@ -18,8 +23,15 @@ type IndicesResponse struct {
 
 // GetIndices https://docs.vulncheck.com/api/indexes
 func (c *Client) GetIndices() (responseJSON *IndicesResponse, err error) {
+	return c.GetIndicesView("")
+}
 
-	resp, err := c.Request("GET", "/v3/index")
+// GetIndicesView lists the indices with the given view: "basic" (the API's
+// default) or "full", which puts each index's prose description in
+// Description. An empty view sends no view parameter. GET /v3/index rejects any
+// query parameter but view, so the request starts from none.
+func (c *Client) GetIndicesView(view string) (responseJSON *IndicesResponse, err error) {
+	resp, err := c.withView(view).Request("GET", "/v3/index")
 	if err != nil {
 		return nil, err
 	}

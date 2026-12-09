@@ -22,25 +22,27 @@ func Command() *cobra.Command {
 }
 
 func List() *cobra.Command {
+	var view string
+
 	cmd := &cobra.Command{
 		Use:   "list <search>",
 		Short: i18n.C.ListIndicesShort,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 
-			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetIndices()
+			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetIndicesView(view)
 			if err != nil {
 				return err
 			}
+			full := view == "full"
 
 			if len(args) > 0 && args[0] != "" {
-				indices := response.GetData()
-				rows := ui.IndicesRows(indices, args[0])
+				matches := ui.MatchingIndices(response.GetData(), args[0])
 				if r.IsJSON() {
-					return r.JSON(rows)
+					return r.JSON(matches)
 				}
-				r.Info(i18n.C.ListIndicesSearch, len(rows), args[0])
-				return ui.IndicesList(indices, args[0])
+				r.Info(i18n.C.ListIndicesSearch, len(matches), args[0])
+				return ui.IndicesList(matches, "", full)
 			}
 
 			if r.IsJSON() {
@@ -48,9 +50,11 @@ func List() *cobra.Command {
 			}
 
 			r.Info(i18n.C.ListIndicesFull, len(response.GetData()))
-			return ui.IndicesList(response.GetData(), "")
+			return ui.IndicesList(response.GetData(), "", full)
 		},
 	}
+
+	cmd.Flags().StringVar(&view, "view", "", i18n.C.FlagListView)
 
 	return cmd
 }
@@ -75,11 +79,7 @@ func Browse() *cobra.Command {
 				if len(args) > 0 {
 					search = args[0]
 				}
-				indices := response.GetData()
-				if search != "" {
-					return r.JSON(ui.IndicesRows(indices, search))
-				}
-				return r.JSON(indices)
+				return r.JSON(ui.MatchingIndices(response.GetData(), search))
 			}
 			search := ""
 			if len(args) > 0 && args[0] != "" {

@@ -255,11 +255,13 @@ vulncheck token browse
 ### indices
 
 ```
-vulncheck indices list [<search>]
+vulncheck indices list [<search>] [--view basic|full]
 vulncheck indices browse [<search>]
 ```
 
-Lists (or interactively browses) the catalogue of available indices. `list` accepts a fuzzy search term.
+Lists (or interactively browses) the catalogue of available indices, each with its name and title. `list` accepts a search term, matched against the name and title. `list --view full` adds each index's description: what one record is, where the data comes from and what is in it. Under `--json` both return the API's entries as they came.
+
+`--view` is the API's `view` parameter on every catalogue listing (`indices list`, `backup list`, `advisory feeds`, `backup advisory list`): `basic`, the default, or `full`. The value is passed through and the API validates it.
 
 
 ### index
@@ -275,12 +277,14 @@ vulncheck index browse <index> [query flags]
 ### advisory
 
 ```
-vulncheck advisory feeds [search]                      # GET /v4/advisory/list
+vulncheck advisory feeds [search] [--view basic|full]  # GET /v4/advisory/list
 vulncheck advisory list [--full] [--all] [query flags] # GET /v4/advisory
 vulncheck advisory browse [--full] [query flags]
 ```
 
 Every record is CVE Record Format 5.2, and there is one record per feed per CVE.
+
+`feeds` lists each feed's name and title, with its backup availability when your token can read `/v4/backup`; the search term matches the name or title, and `--view full` adds each feed's description. A feed only v4 serves has no title or description yet.
 
 At least one filter is required; see `advisory list --help` for the set (`--feed`, `--cve`, `--vendor`, `--purl`, `--updated-after`, …) and `advisory feeds` for `--feed` values. `--limit` caps at 100 and `--page × --limit` at 10,000 — page past that with `--start-cursor` and `--cursor`, or `--all` to walk it in one call (which buffers every record, so prefer cursors on the largest feeds). `browse` runs an interactive viewport.
 
@@ -306,14 +310,16 @@ vulncheck nvd cvehistory --event-name "CVE Modified" --change-start-date 2026-09
 ### backup
 
 ```
-vulncheck backup list                       # indices with a backup available
+vulncheck backup list [--view basic|full]   # GET /v3/backup
 vulncheck backup url <index>                # signed temporary URL only
 vulncheck backup download <index>           # download the archive
 
-vulncheck backup advisory list              # GET /v4/backup
+vulncheck backup advisory list [--view basic|full]  # GET /v4/backup
 vulncheck backup advisory url <feed>        # GET /v4/backup/{feed}
 vulncheck backup advisory download <feed>
 ```
+
+Both `list` commands show each backup's name and title; `--view full` adds its description.
 
 `download` picks the bubbletea progress bar for TTYs and a plain SIGINT-safe streaming download (writing to `<name>.part` and renaming on success) for headless callers. `url --json` returns `{filename, sha256, date_added, url}`.
 

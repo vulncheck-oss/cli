@@ -10,13 +10,15 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/sdk"
 )
 
-// AdvisoryFeedRow pairs a feed with its backup availability.
-//
-// The v4 feed list is only {name, href} -- there is no description, which is
-// the column that makes the v3 index catalogue worth rendering -- so the
-// backup columns are what give this table something to say.
+// AdvisoryFeedRow is one /v4/advisory/list entry joined with its backup
+// availability. It is a superset of the API's entry: name, title and href, and
+// description with view=full, each carried through as the API sent it.
 type AdvisoryFeedRow struct {
 	Name string `json:"name"`
+	// Title and Description are omitted when the API leaves them out: a feed only
+	// v4 serves has neither, and description comes only with view=full.
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
 	// Href is carried through from the API payload rather than dropped, so this
 	// row stays a superset of what /v4/advisory/list returned.
 	Href string `json:"href"`
@@ -45,10 +47,10 @@ func AdvisoryFeeds(feeds []sdk.AdvisoryFeedMeta, backups []sdk.AdvisoryBackupMet
 
 	rows := make([]AdvisoryFeedRow, 0, len(feeds))
 	for _, feed := range feeds {
-		if search != "" && !strings.Contains(feed.Name, search) {
+		if search != "" && !strings.Contains(feed.Name, search) && !strings.Contains(feed.Title, search) {
 			continue
 		}
-		row := AdvisoryFeedRow{Name: feed.Name, Href: feed.Href}
+		row := AdvisoryFeedRow{Name: feed.Name, Title: feed.Title, Description: feed.Description, Href: feed.Href}
 		if backup, ok := available[feed.Name]; ok {
 			hasBackup := backup.Available
 			row.Available = &hasBackup
@@ -59,8 +61,13 @@ func AdvisoryFeeds(feeds []sdk.AdvisoryFeedMeta, backups []sdk.AdvisoryBackupMet
 	return rows
 }
 
-func AdvisoryFeedsList(rows []AdvisoryFeedRow, withBackups bool) error {
-	headers := []string{"Name"}
+// AdvisoryFeedsList prints the feeds as a table. With full (view=full) it adds
+// the Description column.
+func AdvisoryFeedsList(rows []AdvisoryFeedRow, withBackups, full bool) error {
+	headers := []string{"Name", "Title"}
+	if full {
+		headers = append(headers, "Description")
+	}
 	if withBackups {
 		headers = append(headers, "Backup", "Written")
 	}
@@ -71,11 +78,14 @@ func AdvisoryFeedsList(rows []AdvisoryFeedRow, withBackups bool) error {
 		Headers(headers...).Width(TermWidth())
 
 	for _, row := range rows {
-		if withBackups {
-			t.Row(row.Name, yesNo(row.Available), row.BackupWrittenAt)
-			continue
+		cells := []string{row.Name, row.Title}
+		if full {
+			cells = append(cells, row.Description)
 		}
-		t.Row(row.Name)
+		if withBackups {
+			cells = append(cells, yesNo(row.Available), row.BackupWrittenAt)
+		}
+		t.Row(cells...)
 	}
 
 	fmt.Println(t)
@@ -108,18 +118,30 @@ func yesNo(value *bool) string {
 	}
 }
 
-func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta) error {
+// AdvisoryBackupsList prints the v4 backups (GET /v4/backup) as a table. With
+// full (view=full) it adds the Description column.
+func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta, full bool) error {
+	headers := []string{"Feed", "Title"}
+	if full {
+		headers = append(headers, "Description")
+	}
+	headers = append(headers, "Available", "Written")
+
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Feed", "Available", "Written").Width(TermWidth())
+		Headers(headers...).Width(TermWidth())
 
 	for _, b := range backups {
 		available := "no"
 		if b.Available {
 			available = "yes"
 		}
-		t.Row(b.Name, available, sdk.ShortDate(b.BackupWrittenAt))
+		cells := []string{b.Name, b.Title}
+		if full {
+			cells = append(cells, b.Description)
+		}
+		t.Row(append(cells, available, sdk.ShortDate(b.BackupWrittenAt))...)
 	}
 
 	fmt.Println(t)
@@ -130,15 +152,24 @@ func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta) error {
 //
 // Href is deliberately not a column: it is api.vulncheck.com/v3/backup/<name>
 // for every row, so it spends a third of the terminal width restating the name.
-// --json still carries it.
-func BackupsList(backups []sdk.BackupsMeta) error {
+// --json still carries it. With full (view=full) it adds the Description column.
+func BackupsList(backups []sdk.BackupsMeta, full bool) error {
+	headers := []string{"Name", "Title"}
+	if full {
+		headers = append(headers, "Description")
+	}
+
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Name", "Description").Width(TermWidth())
+		Headers(headers...).Width(TermWidth())
 
 	for _, b := range backups {
-		t.Row(b.Name, b.Description)
+		if full {
+			t.Row(b.Name, b.Title, b.Description)
+		} else {
+			t.Row(b.Name, b.Title)
+		}
 	}
 
 	fmt.Println(t)

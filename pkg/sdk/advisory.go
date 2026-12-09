@@ -280,7 +280,13 @@ func (c *Client) GetAllAdvisories(q AdvisoryQueryParameters) ([]json.RawMessage,
 
 type AdvisoryFeedMeta struct {
 	Name string `json:"name"`
-	Href string `json:"href"`
+	// Title is the feed's short human-readable title. The API leaves it out for
+	// a feed that has none.
+	Title string `json:"title,omitempty"`
+	// Description is the feed's prose description, sent only with view=full and
+	// left out for a feed that has none.
+	Description string `json:"description,omitempty"`
+	Href        string `json:"href"`
 }
 
 type AdvisoryFeedsResponse struct {
@@ -293,7 +299,14 @@ type AdvisoryFeedsResponse struct {
 // of feeds, not the records. The CLI spells this 'advisory feeds' so that
 // 'advisory list' can keep meaning what 'index list' means.
 func (c *Client) GetAdvisoryFeeds() (responseJSON *AdvisoryFeedsResponse, err error) {
-	resp, err := c.ResetQuery().Request("GET", "/v4/advisory/list")
+	return c.GetAdvisoryFeedsView("")
+}
+
+// GetAdvisoryFeedsView lists the advisory feeds with the given view: "basic"
+// (the API's default) or "full", which adds each feed's prose description. An
+// empty view sends no view parameter.
+func (c *Client) GetAdvisoryFeedsView(view string) (responseJSON *AdvisoryFeedsResponse, err error) {
+	resp, err := c.withView(view).Request("GET", "/v4/advisory/list")
 	if err != nil {
 		return nil, err
 	}

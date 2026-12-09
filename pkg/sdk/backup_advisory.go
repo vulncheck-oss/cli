@@ -7,7 +7,13 @@ import (
 )
 
 type AdvisoryBackupMeta struct {
-	Name            string `json:"name"`
+	Name string `json:"name"`
+	// Title is the feed's short human-readable title. The API leaves it out for
+	// a feed that has none.
+	Title string `json:"title,omitempty"`
+	// Description is the feed's prose description, sent only with view=full and
+	// left out for a feed that has none.
+	Description     string `json:"description,omitempty"`
 	Href            string `json:"href"`
 	Available       bool   `json:"available"`
 	BackupWrittenAt string `json:"backup_written_at"`
@@ -34,7 +40,14 @@ type AdvisoryBackup struct {
 
 // GetAdvisoryBackups https://docs.vulncheck.com/api/v4/backup
 func (c *Client) GetAdvisoryBackups() (responseJSON *AdvisoryBackupsResponse, err error) {
-	resp, err := c.ResetQuery().Request("GET", "/v4/backup")
+	return c.GetAdvisoryBackupsView("")
+}
+
+// GetAdvisoryBackupsView lists the v4 backups with the given view: "basic" (the
+// API's default) or "full", which adds each feed's prose description. An empty
+// view sends no view parameter.
+func (c *Client) GetAdvisoryBackupsView(view string) (responseJSON *AdvisoryBackupsResponse, err error) {
+	resp, err := c.withView(view).Request("GET", "/v4/backup")
 	if err != nil {
 		return nil, err
 	}

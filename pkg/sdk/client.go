@@ -191,6 +191,19 @@ func (c *Client) PostRequestWithBody(url string, body io.Reader) (*http.Response
 	return resp, nil
 }
 
+// withView starts a listing request from no query values and sets view when given.
+// The catalogue listings (GET /v3/index, /v3/backup, /v4/advisory/list, /v4/backup)
+// take view: "basic", the API's default, or "full", which adds each entry's prose
+// description. The value is passed through unchanged and the API validates it. An
+// empty view sends no parameter.
+func (c *Client) withView(view string) *Client {
+	c.ResetQuery()
+	if view != "" {
+		c.Query("view", view)
+	}
+	return c
+}
+
 func (c *Client) Query(key string, value string) *Client {
 	if c.Values == nil {
 		c.Values = &url.Values{}
