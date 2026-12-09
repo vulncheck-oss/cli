@@ -77,6 +77,8 @@ func Command() *cobra.Command {
 		Long:  i18n.C.BackupLong,
 	}
 
+	var listView string
+
 	cmdList := &cobra.Command{
 		Use:   "list",
 		Short: i18n.C.BackupListShort,
@@ -84,7 +86,7 @@ func Command() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 
-			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetBackups()
+			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetBackupsView(listView)
 			if err != nil {
 				return err
 			}
@@ -97,7 +99,7 @@ func Command() *cobra.Command {
 			}
 
 			r.Info(i18n.C.BackupListFull, len(response.GetData()))
-			return ui.BackupsList(response.GetData())
+			return ui.BackupsList(response.GetData(), listView == "full")
 		},
 	}
 
@@ -205,6 +207,8 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmdList.Flags().StringVar(&listView, "view", "", i18n.C.FlagListView)
 
 	cmd.AddCommand(cmdList)
 	cmd.AddCommand(cmdUrl)

@@ -131,3 +131,29 @@ func TestYesNoIsTriState(t *testing.T) {
 		t.Errorf("yesNo(false) = %q, want no", got)
 	}
 }
+
+// The feed row carries the API's title and, with view=full, description, and a
+// search matches the title as well as the name, as indices list does.
+func TestAdvisoryFeedsCarriesTitleAndDescription(t *testing.T) {
+	feeds := []sdk.AdvisoryFeedMeta{
+		{Name: "rockwell", Title: "Rockwell Automation Security Advisories", Description: "Each record is one Rockwell advisory."},
+		{Name: "misc-exploits"},
+	}
+
+	rows := AdvisoryFeeds(feeds, nil, "Automation")
+	if len(rows) != 1 || rows[0].Name != "rockwell" {
+		t.Fatalf("rows = %v, want just rockwell, matched by title", rows)
+	}
+	if rows[0].Title != feeds[0].Title || rows[0].Description != feeds[0].Description {
+		t.Errorf("row = %+v, want the API's title and description", rows[0])
+	}
+
+	// A feed with no title (one only v4 serves) has neither key, as in the API's entry.
+	raw, err := json.Marshal(AdvisoryFeeds(feeds, nil, "misc")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"title"`) || strings.Contains(string(raw), `"description"`) {
+		t.Errorf("a feed without a title should leave both keys out, got %s", raw)
+	}
+}

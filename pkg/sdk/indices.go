@@ -3,7 +3,6 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 )
 
 type IndicesMeta struct {
@@ -29,15 +28,10 @@ func (c *Client) GetIndices() (responseJSON *IndicesResponse, err error) {
 
 // GetIndicesView lists the indices with the given view: "basic" (the API's
 // default) or "full", which puts each index's prose description in
-// Description. An empty view sends no view parameter.
+// Description. An empty view sends no view parameter. GET /v3/index rejects any
+// query parameter but view, so the request starts from none.
 func (c *Client) GetIndicesView(view string) (responseJSON *IndicesResponse, err error) {
-	// GET /v3/index rejects any query parameter but view, so start from none
-	c.Values = &url.Values{}
-	if view != "" {
-		c.Values.Set("view", view)
-	}
-
-	resp, err := c.Request("GET", "/v3/index")
+	resp, err := c.withView(view).Request("GET", "/v3/index")
 	if err != nil {
 		return nil, err
 	}

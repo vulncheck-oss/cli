@@ -9,7 +9,9 @@ type BackupsMeta struct {
 	Name string `json:"name"`
 	// Title is the index's short human-readable title.
 	Title string `json:"title"`
-	// Description repeats the title; the API deprecates it, so read Title.
+	// Description is the index's prose description with view=full. With
+	// view=basic the API repeats the title here; that use is deprecated, so
+	// read Title instead.
 	Description string `json:"description"`
 	Href        string `json:"href"`
 }
@@ -21,8 +23,15 @@ type BackupsResponse struct {
 
 // GetBackups https://docs.vulncheck.com/api/backups
 func (c *Client) GetBackups() (responseJSON *BackupsResponse, err error) {
+	return c.GetBackupsView("")
+}
 
-	resp, err := c.Request("GET", "/v3/backup")
+// GetBackupsView lists the backups with the given view: "basic" (the API's
+// default) or "full", which puts each backup's prose description in
+// Description. An empty view sends no view parameter. GET /v3/backup rejects any
+// query parameter but view, so the request starts from none.
+func (c *Client) GetBackupsView(view string) (responseJSON *BackupsResponse, err error) {
+	resp, err := c.withView(view).Request("GET", "/v3/backup")
 	if err != nil {
 		return nil, err
 	}

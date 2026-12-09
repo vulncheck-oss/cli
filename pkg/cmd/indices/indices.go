@@ -1,8 +1,6 @@
 package indices
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/output"
 	"github.com/vulncheck-oss/cli/pkg/config"
@@ -32,10 +30,6 @@ func List() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 
-			if view != "" && view != "basic" && view != "full" {
-				return fmt.Errorf("invalid --view %q: want basic or full", view)
-			}
-
 			response, err := session.ConnectWithContext(cmd.Context(), config.Token()).GetIndicesView(view)
 			if err != nil {
 				return err
@@ -60,7 +54,7 @@ func List() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&view, "view", "", i18n.C.FlagIndicesView)
+	cmd.Flags().StringVar(&view, "view", "", i18n.C.FlagListView)
 
 	return cmd
 }
