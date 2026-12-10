@@ -175,6 +175,8 @@ func (c *Client) PostRequestWithBody(url string, body io.Reader) (*http.Response
 		c.HttpClient = newHTTPClient()
 	}
 	c.SetAuthHeader(req)
+	// Every POST body the API takes is JSON.
+	req.Header.Set("Content-Type", "application/json")
 
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
