@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -123,6 +124,12 @@ func (c *Client) SetAuthHeader(req *http.Request) *Client {
 }
 
 func (c *Client) Request(method string, url string) (*http.Response, error) {
+	return c.request(method, url, http.StatusOK)
+}
+
+// request is Request, answering with the response for any of the ok statuses
+// and an error for the rest.
+func (c *Client) request(method string, url string, ok ...int) (*http.Response, error) {
 	if c.HttpClient == nil {
 		c.HttpClient = newHTTPClient()
 	}
@@ -158,7 +165,7 @@ func (c *Client) Request(method string, url string) (*http.Response, error) {
 		return nil, ErrorUnauthorized
 	}
 
-	if resp.StatusCode != 200 {
+	if !slices.Contains(ok, resp.StatusCode) {
 		return nil, handleErrorResponse(resp)
 	}
 
@@ -175,6 +182,8 @@ func (c *Client) PostRequestWithBody(url string, body io.Reader) (*http.Response
 		c.HttpClient = newHTTPClient()
 	}
 	c.SetAuthHeader(req)
+	// Every POST body the API takes is JSON.
+	req.Header.Set("Content-Type", "application/json")
 
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
