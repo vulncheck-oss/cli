@@ -6,4 +6,4 @@
 
 # Package Intelligence
 /pkg/cmd/packageintel/    @vulncheck-oss/package-intel
-/pkg/sdk/packageintel*.go @vulncheck-oss/package-intel
+/pkg/sdk/packageintel/    @vulncheck-oss/package-intel

@@ -3,6 +3,7 @@ package packageintel
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,8 +22,10 @@ import (
 func init() { i18n.Init() }
 
 const (
-	log4jRow = `{"purl":"pkg:maven/org.apache.logging.log4j/log4j-core","ecosystem":"maven","kind":"language","status":"affected"}`
-	debRow   = `{"purl":"pkg:deb/debian/apache-log4j2","ecosystem":"debian","kind":"os","status":"affected"}`
+	log4jRow = `{"purl":"pkg:maven/org.apache.logging.log4j/log4j-core","ecosystem":"maven","kind":"language",` +
+		`"name":"log4j-core","namespace":"org.apache.logging.log4j","status":"affected","fixed_version":null,"affected_range":null,"remediations":[],"source":"ghsa","inherited_from":null}`
+	debRow = `{"purl":"pkg:deb/debian/apache-log4j2","ecosystem":"debian","kind":"os",` +
+		`"name":"apache-log4j2","namespace":"debian","status":"affected","fixed_version":null,"affected_range":null,"remediations":[],"source":"ghsa","inherited_from":null}`
 	coverage = `[{"ecosystem":"maven","covered":true,"source_packages":1},` +
 		`{"ecosystem":"debian","covered":true,"source_packages":1},` +
 		`{"ecosystem":"vcpkg","covered":false,"source_packages":null}]`
@@ -34,7 +37,7 @@ func page(next string, rows ...string) string {
 	if next != "" {
 		cursor = fmt.Sprintf("%q", next)
 	}
-	return fmt.Sprintf(`{"_meta":{"timestamp":"2026-12-08T00:00:00Z","query":{"id":"CVE-2021-44228","binary":false},`+
+	return fmt.Sprintf(`{"_benchmark":0.5,"_meta":{"timestamp":"2026-12-08T00:00:00Z","query":{"id":"CVE-2021-44228","binary":false},`+
 		`"total_documents":%d,"next_cursor":%s,"coverage":%s},"data":[%s]}`,
 		len(rows), cursor, coverage, strings.Join(rows, ","))
 }
@@ -44,12 +47,19 @@ func page(next string, rows ...string) string {
 // process-wide state changes and tests run in parallel.
 func run(t *testing.T, handler http.HandlerFunc, args ...string) (string, string, error) {
 	t.Helper()
+	return runWith(t, output.Options{Mode: output.ModeJSON}, handler, args...)
+}
+
+// runWith is run with the renderer's options, such as text mode or quiet.
+func runWith(t *testing.T, opts output.Options, handler http.HandlerFunc, args ...string) (string, string, error) {
+	t.Helper()
 
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 
 	var stdout, stderr bytes.Buffer
-	renderer := output.New(output.Options{Mode: output.ModeJSON, Stdout: &stdout, Stderr: &stderr})
+	opts.Stdout, opts.Stderr = &stdout, &stderr
+	renderer := output.New(opts)
 
 	cmd := vulnerabilityPackages(func(ctx context.Context) *sdk.Client {
 		return sdk.Connect(srv.URL, "vulncheck_test_token").WithContext(ctx)
@@ -192,6 +202,27 @@ func TestOutput(t *testing.T) {
 		assert.Contains(t, stderr, "Not covered: vcpkg")
 	})
 
+	t.Run("text mode keeps the status lines off stdout", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, err := runWith(t, output.Options{Mode: output.ModeText}, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, page("tok123", log4jRow))
+		}, "CVE-2021-44228")
+		require.NoError(t, err)
+		assert.JSONEq(t, "["+log4jRow+"]", stdout)
+		assert.Contains(t, stderr, "1 packages")
+	})
+
+	t.Run("quiet still warns about ecosystems not covered", func(t *testing.T) {
+		t.Parallel()
+		stdout, stderr, err := runWith(t, output.Options{Mode: output.ModeJSON, Quiet: true}, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, page("", log4jRow))
+		}, "CVE-2021-44228")
+		require.NoError(t, err)
+		assert.JSONEq(t, "["+log4jRow+"]", stdout)
+		assert.NotContains(t, stderr, "1 packages")
+		assert.Contains(t, stderr, "Not covered: vcpkg")
+	})
+
 	t.Run("--full puts the whole response on stdout", func(t *testing.T) {
 		t.Parallel()
 		body := page("tok123", log4jRow)
@@ -306,8 +337,8 @@ func TestAll(t *testing.T) {
 			}, "CVE-2021-44228", "--all")
 			require.NoError(t, err)
 			assert.Len(t, q.got, tt.requests)
-			assert.Equal(t, 1, strings.Count(stdout, "log4j-core"))
-			assert.Equal(t, 1, strings.Count(stdout, "apache-log4j2"))
+			assert.Equal(t, 1, strings.Count(stdout, "pkg:maven/org.apache.logging.log4j/log4j-core"))
+			assert.Equal(t, 1, strings.Count(stdout, "pkg:deb/debian/apache-log4j2"))
 			assert.Contains(t, stderr, "Stopped early")
 		})
 	}
@@ -430,4 +461,54 @@ func TestInputs(t *testing.T) {
 			assert.False(t, called)
 		})
 	}
+}
+
+// The output is the server's JSON, not the SDK's re-encoding: a field the
+// SDK does not model and an explicit null reach stdout unchanged.
+func TestOutputPassesTheResponseThrough(t *testing.T) {
+	t.Parallel()
+
+	row := `{"purl":"pkg:npm/a","ecosystem":"npm","kind":"language","status":"affected","fixed_version":null,` +
+		`"remediations":[{"category":"vendor_fix","version":"2","advisory":null}],"new_field":{"x":1}}`
+	body := `{"_benchmark":0.5,"_new_top":true,"_meta":{"timestamp":"t","query":{"id":"CVE-2021-44228","new_query":1},` +
+		`"total_documents":1,"next_cursor":null,"coverage":[],"new_meta":"m"},"data":[` + row + `]}`
+
+	t.Run("rows", func(t *testing.T) {
+		t.Parallel()
+		stdout, _, err := run(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) }, "CVE-2021-44228")
+		require.NoError(t, err)
+		assert.JSONEq(t, "["+row+"]", stdout)
+	})
+
+	t.Run("--full", func(t *testing.T) {
+		t.Parallel()
+		stdout, _, err := run(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) }, "CVE-2021-44228", "--full")
+		require.NoError(t, err)
+		assert.JSONEq(t, body, stdout)
+	})
+
+	t.Run("--all --full keeps the last page's fields and counts every row", func(t *testing.T) {
+		t.Parallel()
+		first := `{"_meta":{"total_documents":1,"next_cursor":"p2","coverage":[]},"data":[` + row + `]}`
+		stdout, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("cursor") == "p2" {
+				_, _ = fmt.Fprint(w, body)
+				return
+			}
+			_, _ = fmt.Fprint(w, first)
+		}, "CVE-2021-44228", "--all", "--full")
+		require.NoError(t, err)
+		want := strings.Replace(strings.Replace(body, `"total_documents":1`, `"total_documents":2`, 1), `"data":[`+row+`]`, `"data":[`+row+`,`+row+`]`, 1)
+		assert.JSONEq(t, want, stdout)
+	})
+}
+
+func TestRawEnvelopeOnANullMeta(t *testing.T) {
+	t.Parallel()
+
+	got, err := rawEnvelope(json.RawMessage(`{"_meta":null,"data":[1]}`), []json.RawMessage{json.RawMessage(`1`)}, nil)
+	require.NoError(t, err)
+	out, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"_meta":{"total_documents":1},"data":[1]}`, string(out))
 }
