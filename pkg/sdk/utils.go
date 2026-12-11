@@ -8,18 +8,21 @@ import (
 // UnmarshalJSON decodes all three error shapes: v3's {"error": true, "errors": [...]},
 // v4's {"error": "<message>"} and the NVD-compatible endpoints' {"message": "<message>",
 // "status": 400}. The string forms are promoted into Errors because that is the only
-// field defaultMessageFor reads.
+// field defaultMessageFor reads. The /package-intel/v1 body is the v3 shape plus a
+// "code", kept in Code.
 func (m *MetaError) UnmarshalJSON(data []byte) error {
 	var raw struct {
 		Error   json.RawMessage `json:"error"`
 		Errors  []string        `json:"errors"`
 		Message string          `json:"message"`
+		Code    string          `json:"code"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 
 	m.Errors = raw.Errors
+	m.Code = raw.Code
 
 	if len(m.Errors) == 0 && raw.Message != "" {
 		m.Error = true

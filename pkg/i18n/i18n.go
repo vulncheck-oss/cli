@@ -87,6 +87,24 @@ type Copy struct {
 	NvdNextCursor       string
 	NvdFlagFullResponse string
 
+	PackagesShort            string
+	PackagesAffectedByShort  string
+	PackagesAffectedByLong   string
+	PackagesFound            string
+	PackagesFoundAll         string
+	PackagesNextCursor       string
+	PackagesCoverage         string
+	PackagesNotCovered       string
+	PackagesFlagEcosystem    string
+	PackagesFlagStatus       string
+	PackagesFlagRelease      string
+	PackagesFlagPerBinary    string
+	PackagesFlagLimit        string
+	PackagesFlagCursor       string
+	PackagesFlagAll          string
+	PackagesFlagFullResponse string
+	PackagesHintRoleRequired string
+
 	BackupShort            string
 	BackupLong             string
 	BackupListShort        string
@@ -286,6 +304,33 @@ var En = Copy{
 	NvdFound:            "%d of %d results",
 	NvdNextCursor:       "Next page: --cursor %s",
 	NvdFlagFullResponse: "Output the full NVD response, including totalResults and nextCursor",
+
+	PackagesShort:           "Look up packages by vulnerability (api /package-intel/v1)",
+	PackagesAffectedByShort: "List packages affected by a CVE",
+	PackagesAffectedByLong: heredoc.Doc(`
+		List the packages a CVE affects, across distros and language ecosystems.
+
+		One row per package and what the CVE states for it: status, fixed_version,
+		affected_range and remediations. By default only affected and
+		under_investigation rows are listed; --status all lists every status.
+
+		GET /package-intel/v1/vulnerabilities/{id}/packages. Requires the Package
+		Intelligence entitlement.
+	`),
+	PackagesFound:            "%d packages",
+	PackagesFoundAll:         "%d packages across %d pages",
+	PackagesNextCursor:       "Next page: --cursor %s",
+	PackagesCoverage:         "Coverage: %d of %d ecosystems covered",
+	PackagesNotCovered:       "Not covered: %s",
+	PackagesFlagEcosystem:    "Only these ecosystems, by catalog id or alias (repeatable or comma-separated), e.g. maven,pypi,debian",
+	PackagesFlagStatus:       "Statuses to list, comma-separated: affected, fixed, not_affected, under_investigation, or all (default affected,under_investigation)",
+	PackagesFlagRelease:      "Distro release as GET /package-intel/v1/ecosystems/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
+	PackagesFlagPerBinary:    "One row per binary package instead of per source package (distros only; language rows are unchanged)",
+	PackagesFlagLimit:        "Rows per page, 1 to 1000 (API default 100)",
+	PackagesFlagCursor:       "Continue from a next_cursor value",
+	PackagesFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",
+	PackagesFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
+	PackagesHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`

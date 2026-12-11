@@ -27,6 +27,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/cmd/cpe"
 	"github.com/vulncheck-oss/cli/pkg/cmd/index"
 	"github.com/vulncheck-oss/cli/pkg/cmd/indices"
+	"github.com/vulncheck-oss/cli/pkg/cmd/packages"
 	"github.com/vulncheck-oss/cli/pkg/cmd/pdns"
 	"github.com/vulncheck-oss/cli/pkg/cmd/purl"
 	"github.com/vulncheck-oss/cli/pkg/cmd/rule"
@@ -120,6 +121,7 @@ func NewCmdRoot() *cobra.Command {
 	cmd.AddCommand(backup.Command())
 	cmd.AddCommand(cpe.Command())
 	cmd.AddCommand(purl.Command())
+	cmd.AddCommand(packages.Command())
 	cmd.AddCommand(scan.Command())
 	cmd.AddCommand(rule.Command())
 	cmd.AddCommand(tag.Command())
