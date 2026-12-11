@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/vulncheck-oss/cli/pkg/config"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
@@ -101,6 +103,29 @@ func Test_PurlCommand(t *testing.T) {
 	}
 	if strings.HasPrefix(i18n.C.PurlShort, actual.String()) {
 		t.Errorf("expected %s but got %s", i18n.C.PurlShort, actual.String())
+	}
+}
+
+// Every spelling of `packages affected-by` reaches the same command. The
+// group is hidden from help until the docs ship; the subcommand is not, so
+// `packages --help` still lists it.
+func Test_PackagesAffectedByCommand(t *testing.T) {
+	t.Parallel()
+
+	root := NewCmdRoot()
+	spellings := map[string][]string{
+		"canonical":    {"packages", "affected-by"},
+		"group alias":  {"pkgs", "affected-by"},
+		"both aliases": {"pkgs", "affected"},
+	}
+	for name, args := range spellings {
+		cmd, rest, err := root.Find(args)
+		require.NoError(t, err, name)
+		assert.Empty(t, rest, name)
+		assert.Equal(t, "affected-by", cmd.Name(), name)
+		assert.Equal(t, i18n.C.PackagesAffectedByShort, cmd.Short, name)
+		assert.False(t, cmd.Hidden, name)
+		assert.True(t, cmd.Parent().Hidden, name)
 	}
 }
 
