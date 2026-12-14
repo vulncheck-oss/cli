@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/MakeNowJust/heredoc/v2"
@@ -54,17 +55,43 @@ type affectedByOptions struct {
 	cursor     string
 	all        bool
 	full       bool
+
+	entitlements []string
 }
 
 func (o *affectedByOptions) params() sdk.ReverseParams {
 	return sdk.ReverseParams{
-		Ecosystems: o.ecosystems,
+		Ecosystems: trimmed(o.ecosystems),
 		Status:     o.status,
 		Release:    o.release,
 		PerBinary:  o.perBinary,
 		Limit:      o.limit,
 		Cursor:     o.cursor,
+
+		Entitlements: trimmed(o.entitlements),
 	}
+}
+
+// trimmed drops the spaces around each value, so "maven, pypi" reads as two ids.
+func trimmed(values []string) []string {
+	var out []string
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// maxLimit is the API's largest page.
+const maxLimit = 1000
+
+// validate refuses what the API would refuse, before a request.
+func (o *affectedByOptions) validate() error {
+	if o.limit < 0 || o.limit > maxLimit {
+		return errs.Validation("--limit must be 1 to %d, got %d", maxLimit, o.limit)
+	}
+	return nil
 }
 
 // AffectedBy lists the packages a CVE affects.
@@ -93,6 +120,9 @@ func affectedBy(connect connector) *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
+			if err := opts.validate(); err != nil {
+				return err
+			}
 
 			client := connect(cmd.Context())
 			response, err := client.GetVulnerabilityPackages(args[0], opts.params())
@@ -118,10 +148,13 @@ func affectedBy(connect connector) *cobra.Command {
 				return withHint(err)
 			}
 			r.Info(i18n.C.PackagesFoundAll, len(combined), pages)
+			if next := last.Next(); next != "" {
+				r.Warn(i18n.C.PackagesWalkStopped, next)
+			}
 
 			if opts.full {
 				// The last page's _meta, so next_cursor reads null once the
-				// walk is done.
+				// walk is done; total_documents counts every row.
 				return emitEnvelope(r, last, combined)
 			}
 			return r.JSON(combined)
@@ -132,6 +165,7 @@ func affectedBy(connect connector) *cobra.Command {
 	cmd.Flags().StringVar(&opts.status, "status", "", i18n.C.PackagesFlagStatus)
 	cmd.Flags().StringVar(&opts.release, "release", "", i18n.C.PackagesFlagRelease)
 	cmd.Flags().BoolVar(&opts.perBinary, "per-binary", false, i18n.C.PackagesFlagPerBinary)
+	cmd.Flags().StringSliceVar(&opts.entitlements, "entitlements", nil, i18n.C.PackagesFlagEntitlements)
 	cmd.Flags().IntVar(&opts.limit, "limit", 0, i18n.C.PackagesFlagLimit)
 	cmd.Flags().StringVar(&opts.cursor, "cursor", "", i18n.C.PackagesFlagCursor)
 	cmd.Flags().BoolVar(&opts.all, "all", false, i18n.C.PackagesFlagAll)
@@ -143,16 +177,21 @@ func affectedBy(connect connector) *cobra.Command {
 }
 
 // walk follows next_cursor from first until the last page, and returns every
-// row, the last page and the number of pages read. It stops early on an empty
-// page or a cursor that does not advance, so a misbehaving API cannot loop it
-// forever. A page that hands back the cursor it was asked with is the same
-// page again, so its rows are dropped, not appended twice.
+// row, the last page and the number of pages read. Each page's rows are kept.
+// It stops before asking for a cursor it has already asked for, so a cursor
+// that repeats or cycles cannot loop it, and after an empty page. When it
+// stops early the last page's next_cursor is still set.
 func walk(client *sdk.Client, id string, params sdk.ReverseParams, first *sdk.VulnerabilityPackagesResponse) ([]json.RawMessage, *sdk.VulnerabilityPackagesResponse, int, error) {
 	combined := append([]json.RawMessage{}, first.GetData()...)
 	last, pages := first, 1
+	asked := map[string]struct{}{}
 
-	cursor := first.Next()
-	for cursor != "" {
+	for cursor := first.Next(); cursor != ""; cursor = last.Next() {
+		if _, again := asked[cursor]; again {
+			break
+		}
+		asked[cursor] = struct{}{}
+
 		params.Cursor = cursor
 		next, err := client.GetVulnerabilityPackages(id, params)
 		if err != nil {
@@ -160,11 +199,10 @@ func walk(client *sdk.Client, id string, params sdk.ReverseParams, first *sdk.Vu
 		}
 		pages++
 		last = next
-		if len(next.GetData()) == 0 || next.Next() == cursor {
+		combined = append(combined, next.GetData()...)
+		if len(next.GetData()) == 0 {
 			break
 		}
-		combined = append(combined, next.GetData()...)
-		cursor = next.Next()
 	}
 	return combined, last, pages, nil
 }
@@ -199,10 +237,12 @@ func reportCoverage(r *output.Renderer, coverage []sdk.ReverseCoverage) {
 
 // withHint classifies err and, when the API refused the token for lacking
 // the Package Intelligence role, says so. Without it the 402 reads as a bad
-// token, and the generic auth hint sends the user to their token source.
+// token, and the generic auth hint sends the user to their token source. This
+// route answers 402 only for the role, so a 402 without the code counts too.
 func withHint(err error) error {
 	var reqErr sdk.ReqError
-	if errors.As(err, &reqErr) && reqErr.Reason.Code == sdk.ErrorCodeRoleRequired {
+	if errors.As(err, &reqErr) &&
+		(reqErr.Reason.Code == sdk.ErrorCodeRoleRequired || reqErr.StatusCode == http.StatusPaymentRequired) {
 		return errs.Classify(err).WithHint("%s", i18n.C.PackagesHintRoleRequired)
 	}
 	return err

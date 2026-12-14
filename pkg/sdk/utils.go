@@ -15,14 +15,16 @@ func (m *MetaError) UnmarshalJSON(data []byte) error {
 		Error   json.RawMessage `json:"error"`
 		Errors  []string        `json:"errors"`
 		Message string          `json:"message"`
-		Code    string          `json:"code"`
+		Code    json.RawMessage `json:"code"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 
 	m.Errors = raw.Errors
-	m.Code = raw.Code
+	// A code that is not a string is dropped, so the rest of the body still
+	// decodes.
+	_ = json.Unmarshal(raw.Code, &m.Code)
 
 	if len(m.Errors) == 0 && raw.Message != "" {
 		m.Error = true

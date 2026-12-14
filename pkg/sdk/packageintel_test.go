@@ -41,6 +41,24 @@ func TestGetVulnerabilityPackages(t *testing.T) {
 		assert.Equal(t, "cursor=abc&ecosystem=maven%2Cpypi&limit=5&status=all", gotQuery)
 	})
 
+	t.Run("the query does not reach the next request", func(t *testing.T) {
+		t.Parallel()
+		var gotQuery string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotQuery = r.URL.RawQuery
+			_, _ = fmt.Fprint(w, reversePageBody)
+		}))
+		defer srv.Close()
+
+		c := Connect(srv.URL, "tok")
+		_, err := c.GetVulnerabilityPackages("CVE-2021-44228", ReverseParams{Status: "all"})
+		require.NoError(t, err)
+		resp, err := c.Request(http.MethodGet, "/v3/index")
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Empty(t, gotQuery)
+	})
+
 	t.Run("a zero value sends no parameters", func(t *testing.T) {
 		t.Parallel()
 		var gotQuery string
@@ -146,7 +164,7 @@ func TestGetVulnerabilityPackages(t *testing.T) {
 		assert.Empty(t, response.GetData())
 	})
 
-	t.Run("Envelope replaces data and keeps every other field", func(t *testing.T) {
+	t.Run("Envelope replaces data, counts it in total_documents and keeps every other field", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = fmt.Fprint(w, `{"_meta":{"next_cursor":null},"data":[1],"_benchmark":0.5}`)
@@ -160,14 +178,60 @@ func TestGetVulnerabilityPackages(t *testing.T) {
 		require.NoError(t, err)
 		got, err := json.Marshal(envelope)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"_meta":{"next_cursor":null},"data":[2,3],"_benchmark":0.5}`, string(got))
+		assert.JSONEq(t, `{"_meta":{"next_cursor":null,"total_documents":2},"data":[2,3],"_benchmark":0.5}`, string(got))
 
 		again, err := response.Envelope(response.GetData())
 		require.NoError(t, err)
 		got, err = json.Marshal(again)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"_meta":{"next_cursor":null},"data":[1],"_benchmark":0.5}`, string(got),
+		assert.JSONEq(t, `{"_meta":{"next_cursor":null,"total_documents":1},"data":[1],"_benchmark":0.5}`, string(got),
 			"Envelope does not change the response it was called on")
+	})
+
+	t.Run("Envelope sets total_documents on a null _meta", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, `{"_meta":null,"data":[1]}`)
+		}))
+		defer srv.Close()
+
+		response, err := Connect(srv.URL, "tok").GetVulnerabilityPackages("CVE-2021-44228", ReverseParams{})
+		require.NoError(t, err)
+
+		envelope, err := response.Envelope(response.GetData())
+		require.NoError(t, err)
+		got, err := json.Marshal(envelope)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"_meta":{"total_documents":1},"data":[1]}`, string(got))
+	})
+
+	t.Run("Entitlements send entitlements", func(t *testing.T) {
+		t.Parallel()
+		var gotQuery string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotQuery = r.URL.RawQuery
+			_, _ = fmt.Fprint(w, reversePageBody)
+		}))
+		defer srv.Close()
+
+		_, err := Connect(srv.URL, "tok").GetVulnerabilityPackages("CVE-2023-0286", ReverseParams{
+			Entitlements: []string{"ubuntu-pro", "freexian-elts"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "entitlements=ubuntu-pro%2Cfreexian-elts", gotQuery)
+	})
+
+	t.Run("an empty or dot id is refused without a request", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+		defer srv.Close()
+
+		for _, id := range []string{"", ".", ".."} {
+			_, err := Connect(srv.URL, "tok").GetVulnerabilityPackages(id, ReverseParams{})
+			require.Error(t, err, id)
+		}
+		assert.False(t, called)
 	})
 
 	t.Run("a body that is not JSON is a decode error", func(t *testing.T) {
