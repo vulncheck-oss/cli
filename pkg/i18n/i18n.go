@@ -99,6 +99,8 @@ type Copy struct {
 	PackagesFlagStatus       string
 	PackagesFlagRelease      string
 	PackagesFlagPerBinary    string
+	PackagesFlagEntitlements string
+	PackagesWalkStopped      string
 	PackagesFlagLimit        string
 	PackagesFlagCursor       string
 	PackagesFlagAll          string
@@ -326,6 +328,8 @@ var En = Copy{
 	PackagesFlagStatus:       "Statuses to list, comma-separated: affected, fixed, not_affected, under_investigation, or all (default affected,under_investigation)",
 	PackagesFlagRelease:      "Distro release as GET /package-intel/v1/ecosystems/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
 	PackagesFlagPerBinary:    "One row per binary package instead of per source package (distros only; language rows are unchanged)",
+	PackagesFlagEntitlements: "Paid channels you install from, comma-separated, e.g. ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts; their fixes count toward fixed_version",
+	PackagesWalkStopped:      "Stopped early: the API repeated a cursor or sent an empty page; the rest may be missing (next_cursor %s)",
 	PackagesFlagLimit:        "Rows per page, 1 to 1000 (API default 100)",
 	PackagesFlagCursor:       "Continue from a next_cursor value",
 	PackagesFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",

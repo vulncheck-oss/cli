@@ -146,7 +146,7 @@ func TestGetVulnerabilityPackages(t *testing.T) {
 		assert.Empty(t, response.GetData())
 	})
 
-	t.Run("Envelope replaces data and keeps every other field", func(t *testing.T) {
+	t.Run("Envelope replaces data, counts it in total_documents and keeps every other field", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = fmt.Fprint(w, `{"_meta":{"next_cursor":null},"data":[1],"_benchmark":0.5}`)
@@ -160,14 +160,43 @@ func TestGetVulnerabilityPackages(t *testing.T) {
 		require.NoError(t, err)
 		got, err := json.Marshal(envelope)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"_meta":{"next_cursor":null},"data":[2,3],"_benchmark":0.5}`, string(got))
+		assert.JSONEq(t, `{"_meta":{"next_cursor":null,"total_documents":2},"data":[2,3],"_benchmark":0.5}`, string(got))
 
 		again, err := response.Envelope(response.GetData())
 		require.NoError(t, err)
 		got, err = json.Marshal(again)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"_meta":{"next_cursor":null},"data":[1],"_benchmark":0.5}`, string(got),
+		assert.JSONEq(t, `{"_meta":{"next_cursor":null,"total_documents":1},"data":[1],"_benchmark":0.5}`, string(got),
 			"Envelope does not change the response it was called on")
+	})
+
+	t.Run("Entitlements send entitlements", func(t *testing.T) {
+		t.Parallel()
+		var gotQuery string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotQuery = r.URL.RawQuery
+			_, _ = fmt.Fprint(w, reversePageBody)
+		}))
+		defer srv.Close()
+
+		_, err := Connect(srv.URL, "tok").GetVulnerabilityPackages("CVE-2023-0286", ReverseParams{
+			Entitlements: []string{"ubuntu-pro", "freexian-elts"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "entitlements=ubuntu-pro%2Cfreexian-elts", gotQuery)
+	})
+
+	t.Run("an empty or dot id is refused without a request", func(t *testing.T) {
+		t.Parallel()
+		called := false
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+		defer srv.Close()
+
+		for _, id := range []string{"", ".", ".."} {
+			_, err := Connect(srv.URL, "tok").GetVulnerabilityPackages(id, ReverseParams{})
+			require.Error(t, err, id)
+		}
+		assert.False(t, called)
 	})
 
 	t.Run("a body that is not JSON is a decode error", func(t *testing.T) {
