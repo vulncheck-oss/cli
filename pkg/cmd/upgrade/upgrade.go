@@ -57,25 +57,8 @@ func runUpgradeToVersion(targetVersion string) error {
 	fmt.Printf("🔄 Upgrading from %s to %s...\n", currentVersion, targetVersion)
 
 	// Determine platform-specific assets
-	assetName, err := utils.GetPlatformAssetName(targetVersion)
-	if err != nil {
-		return fmt.Errorf("failed to determine platform asset: %v", err)
-	}
-
-	var downloadURL string
-	for _, asset := range release.Assets {
-		if asset.Name == assetName {
-			downloadURL = asset.BrowserDownloadURL
-			break
-		}
-	}
-
-	if downloadURL == "" {
-		return fmt.Errorf("asset %s not found in release %s", assetName, release.TagName)
-	}
-
-	if err := downloadAndInstall(downloadURL, assetName, currentVersion); err != nil {
-		return fmt.Errorf("failed to download and install: %v", err)
+	if err := installRelease(release, targetVersion, currentVersion); err != nil {
+		return err
 	}
 
 	fmt.Printf("✅ Successfully upgraded to version %s!\n", targetVersion)
