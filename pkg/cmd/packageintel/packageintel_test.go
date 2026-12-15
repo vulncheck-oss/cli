@@ -1,4 +1,4 @@
-package packages
+package packageintel
 
 import (
 	"bytes"
@@ -79,8 +79,8 @@ func TestCommandStructure(t *testing.T) {
 	t.Parallel()
 
 	cmd := Command()
-	assert.Equal(t, "packages", cmd.Name())
-	assert.Equal(t, []string{"pkgs"}, cmd.Aliases)
+	assert.Equal(t, "package-intel", cmd.Name())
+	assert.Empty(t, cmd.Aliases)
 	assert.True(t, cmd.Hidden, "hidden from help until the docs ship")
 
 	sub, _, err := cmd.Find([]string{"affected"})

@@ -106,17 +106,16 @@ func Test_PurlCommand(t *testing.T) {
 	}
 }
 
-// Every spelling of `packages affected-by` reaches the same command. The
+// Every spelling of `package-intel affected-by` reaches the same command. The
 // group is hidden from help until the docs ship; the subcommand is not, so
-// `packages --help` still lists it.
-func Test_PackagesAffectedByCommand(t *testing.T) {
+// `package-intel --help` still lists it.
+func Test_PackageIntelAffectedByCommand(t *testing.T) {
 	t.Parallel()
 
 	root := NewCmdRoot()
 	spellings := map[string][]string{
-		"canonical":    {"packages", "affected-by"},
-		"group alias":  {"pkgs", "affected-by"},
-		"both aliases": {"pkgs", "affected"},
+		"canonical":        {"package-intel", "affected-by"},
+		"subcommand alias": {"package-intel", "affected"},
 	}
 	for name, args := range spellings {
 		cmd, rest, err := root.Find(args)

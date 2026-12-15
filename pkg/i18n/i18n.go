@@ -307,7 +307,7 @@ var En = Copy{
 	NvdNextCursor:       "Next page: --cursor %s",
 	NvdFlagFullResponse: "Output the full NVD response, including totalResults and nextCursor",
 
-	PackagesShort:           "Look up packages by vulnerability (api /package-intel/v1)",
+	PackagesShort:           "Package Intelligence lookups (api /package-intel/v1)",
 	PackagesAffectedByShort: "List packages affected by a CVE",
 	PackagesAffectedByLong: heredoc.Doc(`
 		List the packages a CVE affects, across distros and language ecosystems.

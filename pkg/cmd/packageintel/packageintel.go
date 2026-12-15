@@ -1,11 +1,11 @@
-// Package packages holds the commands that look packages up by
-// vulnerability, on the Package Intelligence API (/package-intel/v1).
+// Package packageintel holds the package-intel commands, on the Package
+// Intelligence API (/package-intel/v1).
 //
-// The command names read as a sentence: `packages affected-by <CVE>` lists
-// the packages a CVE affects. The API calls this lookup "reverse"; that word
-// stays in the SDK and the API, where it names a direction of an index, and
-// out of the CLI, where it tells a reader nothing.
-package packages
+// `package-intel affected-by <CVE>` lists the packages a CVE affects. The API
+// calls this lookup "reverse"; that word stays in the SDK and the API, where
+// it names a direction of an index, and out of the CLI, where it tells a
+// reader nothing.
+package packageintel
 
 import (
 	"context"
@@ -26,9 +26,8 @@ import (
 
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "packages <command>",
-		Aliases: []string{"pkgs"},
-		Short:   i18n.C.PackagesShort,
+		Use:   "package-intel <command>",
+		Short: i18n.C.PackagesShort,
 		// Hidden from help until the Package Intelligence docs ship. It still
 		// runs, and `vulncheck commands` lists it with hidden: true.
 		Hidden: true,
@@ -106,10 +105,10 @@ func affectedBy(connect connector) *cobra.Command {
 		Short:   i18n.C.PackagesAffectedByShort,
 		Long:    i18n.C.PackagesAffectedByLong,
 		Example: heredoc.Doc(`
-			$ vulncheck packages affected-by CVE-2021-44228
-			$ vulncheck pkgs affected-by CVE-2021-44228 --ecosystem maven --all
-			$ vulncheck pkgs affected-by CVE-2023-0286 --ecosystem debian --release 12 --per-binary
-			$ vulncheck pkgs affected-by CVE-2021-44228 --status all --full
+			$ vulncheck package-intel affected-by CVE-2021-44228
+			$ vulncheck package-intel affected-by CVE-2021-44228 --ecosystem maven --all
+			$ vulncheck package-intel affected-by CVE-2023-0286 --ecosystem debian --release 12 --per-binary
+			$ vulncheck package-intel affected-by CVE-2021-44228 --status all --full
 		`),
 		// One CVE per call. cobra's default would accept a second one and drop it.
 		Args: func(cmd *cobra.Command, args []string) error {
