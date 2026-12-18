@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -33,6 +34,10 @@ type ReverseParams struct {
 	// PerBinary asks for one row per binary package instead of per source
 	// package. Distros only: language records have no binaries.
 	PerBinary bool
+	// Entitlements are the paid channels the caller installs from
+	// (ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts, ...); their fixes then
+	// count toward fixed_version.
+	Entitlements []string
 }
 
 func (p ReverseParams) values() url.Values {
@@ -54,6 +59,9 @@ func (p ReverseParams) values() url.Values {
 	}
 	if p.PerBinary {
 		v.Set("binary", "true")
+	}
+	if len(p.Entitlements) > 0 {
+		v.Set("entitlements", strings.Join(p.Entitlements, ","))
 	}
 	return v
 }
@@ -90,8 +98,9 @@ type VulnerabilityPackagesResponse struct {
 }
 
 // Envelope returns the response's top-level fields as the server sent them,
-// _meta included, with data set to rows. Pass GetData() for the page as sent,
-// or the rows of several pages to emit them under one _meta.
+// _meta included, with data set to rows and _meta.total_documents set to
+// len(rows). Pass GetData() for the page as sent, or the rows of several pages
+// to emit them under one _meta; the rest of _meta is this page's.
 func (r *VulnerabilityPackagesResponse) Envelope(rows []json.RawMessage) (map[string]json.RawMessage, error) {
 	data, err := json.Marshal(rows)
 	if err != nil {
@@ -102,7 +111,31 @@ func (r *VulnerabilityPackagesResponse) Envelope(rows []json.RawMessage) (map[st
 		envelope = map[string]json.RawMessage{}
 	}
 	envelope["data"] = data
+	if raw, ok := envelope["_meta"]; ok {
+		meta, err := withTotal(raw, len(rows))
+		if err != nil {
+			return nil, err
+		}
+		envelope["_meta"] = meta
+	}
 	return envelope, nil
+}
+
+// withTotal returns meta with total_documents set to n, its other fields as sent.
+func withTotal(meta json.RawMessage, n int) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(meta, &fields); err != nil {
+		return nil, fmt.Errorf("decoding _meta: %w", err)
+	}
+	if fields == nil { // "_meta": null
+		fields = map[string]json.RawMessage{}
+	}
+	total, err := json.Marshal(n)
+	if err != nil {
+		return nil, err
+	}
+	fields["total_documents"] = total
+	return json.Marshal(fields)
 }
 
 // GetData returns the rows, never nil, so an empty page marshals as [].
@@ -126,12 +159,20 @@ func (r *VulnerabilityPackagesResponse) Next() string {
 //
 // GET /package-intel/v1/vulnerabilities/{id}/packages
 func (c *Client) GetVulnerabilityPackages(id string, p ReverseParams) (*VulnerabilityPackagesResponse, error) {
+	// An empty or dot id would name a different route.
+	switch id {
+	case "", ".", "..":
+		return nil, fmt.Errorf("invalid vulnerability id %q", id)
+	}
+	// The query is cleared after the call, so it does not reach the
+	// client's next request.
 	c.ResetQuery()
+	defer c.ResetQuery()
 	values := p.values()
 	c.Values = &values
 
 	path := PackageIntelBasePath + "/vulnerabilities/" + url.PathEscape(id) + "/packages"
-	resp, err := c.Request("GET", path)
+	resp, err := c.Request(http.MethodGet, path)
 	if err != nil {
 		return nil, err
 	}

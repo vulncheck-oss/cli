@@ -240,34 +240,81 @@ func TestAll(t *testing.T) {
 		require.NoError(t, err)
 
 		want := strings.Replace(page("", debRow), `"data":[`+debRow+`]`, `"data":[`+log4jRow+","+debRow+`]`, 1)
+		want = strings.Replace(want, `"total_documents":1`, `"total_documents":2`, 1)
 		assert.JSONEq(t, want, stdout)
 	})
 
-	stops := map[string]http.HandlerFunc{
-		"stops on a cursor that does not advance": func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = fmt.Fprint(w, page("stuck", log4jRow))
+	// Each bad shape keeps every row it was sent, asks for no cursor twice, and
+	// warns that the walk stopped with a cursor left.
+	stops := map[string]struct {
+		handler  http.HandlerFunc
+		requests int
+	}{
+		"a page that hands back its own cursor": {
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("cursor") == "" {
+					_, _ = fmt.Fprint(w, page("s", log4jRow))
+					return
+				}
+				_, _ = fmt.Fprint(w, page("s", debRow))
+			},
+			requests: 2,
 		},
-		"stops on an empty page": func(w http.ResponseWriter, r *http.Request) {
+		"cursors that cycle": {
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("cursor") {
+				case "":
+					_, _ = fmt.Fprint(w, page("a", log4jRow))
+				case "a":
+					_, _ = fmt.Fprint(w, page("b", debRow))
+				default:
+					_, _ = fmt.Fprint(w, page("a", `{"purl":"pkg:npm/cycle","ecosystem":"npm","kind":"language","status":"affected"}`))
+				}
+			},
+			requests: 3,
+		},
+		"an empty page with a cursor": {
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("cursor") {
+				case "":
+					_, _ = fmt.Fprint(w, page("p2", log4jRow))
+				case "p2":
+					_, _ = fmt.Fprint(w, page("p3", debRow))
+				default:
+					_, _ = fmt.Fprint(w, page("p4"))
+				}
+			},
+			requests: 3,
+		},
+	}
+	for name, tt := range stops {
+		t.Run("stops on "+name, func(t *testing.T) {
+			t.Parallel()
+			var q queries
+			stdout, stderr, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+				q.add(r)
+				tt.handler(w, r)
+			}, "CVE-2021-44228", "--all")
+			require.NoError(t, err)
+			assert.Len(t, q.got, tt.requests)
+			assert.Equal(t, 1, strings.Count(stdout, "log4j-core"))
+			assert.Equal(t, 1, strings.Count(stdout, "apache-log4j2"))
+			assert.Contains(t, stderr, "Stopped early")
+		})
+	}
+
+	t.Run("a finished walk does not warn", func(t *testing.T) {
+		t.Parallel()
+		_, stderr, err := run(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("cursor") == "" {
 				_, _ = fmt.Fprint(w, page("p2", log4jRow))
 				return
 			}
-			_, _ = fmt.Fprint(w, page("p3"))
-		},
-	}
-	for name, handler := range stops {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			var q queries
-			stdout, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
-				q.add(r)
-				handler(w, r)
-			}, "CVE-2021-44228", "--all")
-			require.NoError(t, err)
-			assert.Len(t, q.got, 2)
-			assert.Equal(t, 1, strings.Count(stdout, "log4j-core"))
-		})
-	}
+			_, _ = fmt.Fprint(w, page("", debRow))
+		}, "CVE-2021-44228", "--all")
+		require.NoError(t, err)
+		assert.NotContains(t, stderr, "Stopped early")
+	})
 
 	t.Run("cannot be combined with --cursor", func(t *testing.T) {
 		t.Parallel()
@@ -293,10 +340,10 @@ func TestErrors(t *testing.T) {
 			`{"error":true,"errors":["the Package Intelligence role is required"],"code":"role_required"}`,
 			errs.KindAuthInvalid, true,
 		},
-		"402 without the code carries no entitlement hint": {
+		"402 without the code carries the entitlement hint": {
 			http.StatusPaymentRequired,
 			`{"error":true,"errors":["payment required"]}`,
-			errs.KindAuthInvalid, false,
+			errs.KindAuthInvalid, true,
 		},
 		"422 id_invalid is a bad request": {
 			http.StatusUnprocessableEntity,
@@ -347,4 +394,31 @@ func TestErrors(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, i18n.C.PackagesHintRoleRequired, errs.Classify(err).Hint)
 	})
+}
+
+func TestInputs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ecosystems and entitlements are trimmed", func(t *testing.T) {
+		t.Parallel()
+		var q queries
+		_, _, err := run(t, func(w http.ResponseWriter, r *http.Request) {
+			q.add(r)
+			_, _ = fmt.Fprint(w, page("", log4jRow))
+		}, "CVE-2021-44228", "--ecosystem", "maven, pypi", "--entitlements", " ubuntu-pro ,freexian-elts")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"ecosystem=maven%2Cpypi&entitlements=ubuntu-pro%2Cfreexian-elts"}, q.got)
+	})
+
+	for _, limit := range []string{"-1", "1001"} {
+		t.Run("--limit "+limit+" is refused without a request", func(t *testing.T) {
+			t.Parallel()
+			called := false
+			_, _, err := run(t, func(http.ResponseWriter, *http.Request) { called = true },
+				"CVE-2021-44228", "--limit", limit)
+			require.Error(t, err)
+			assert.Equal(t, errs.KindValidation, errs.Classify(err).Kind)
+			assert.False(t, called)
+		})
+	}
 }
