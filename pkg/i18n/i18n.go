@@ -114,16 +114,30 @@ type Copy struct {
 	PackageIntelEcosystemsPackagesShort string
 	PackageIntelEcosystemsBackupShort   string
 	PackageIntelEcosystemsBackupLong    string
+	PackageIntelPackagesShort           string
+	PackageIntelPackagesGetShort        string
+	PackageIntelPackagesGetLong         string
+	PackageIntelPackagesBatchShort      string
+	PackageIntelPackagesBatchLong       string
 	PackageIntelStatusShort             string
 	PackageIntelOpenAPIShort            string
 
-	PackageIntelEcosystemsFound  string
-	PackageIntelBackupDownloaded string
-	PackageIntelStatusNotOK      string
-	PackageIntelBackupInfo       string
-	PackageIntelBackupFile       string
-	PackageIntelBackupNoSHA256   string
-	PackageIntelBackupComplete   string
+	PackageIntelEcosystemsFound   string
+	PackageIntelVersionsFound     string
+	PackageIntelMatch             string
+	PackageIntelUndecided         string
+	PackageIntelUndetermined      string
+	PackageIntelBatchSkipped      string
+	PackageIntelBatchUndetermined string
+	PackageIntelBackupDownloaded  string
+	PackageIntelReputation        string
+	PackageIntelBatchMatched      string
+	PackageIntelBatchUnmatched    string
+	PackageIntelStatusNotOK       string
+	PackageIntelBackupInfo        string
+	PackageIntelBackupFile        string
+	PackageIntelBackupNoSHA256    string
+	PackageIntelBackupComplete    string
 
 	PackageIntelFlagKind         string
 	PackageIntelFlagName         string
@@ -131,6 +145,9 @@ type Copy struct {
 	PackageIntelFlagBrowseCVE    string
 	PackageIntelFlagArch         string
 	PackageIntelFlagUpdatedSince string
+	PackageIntelFlagAlgorithm    string
+	PackageIntelFlagPackageType  string
+	PackageIntelFlagFromFile     string
 	PackageIntelFlagDir          string
 	PackageIntelFlagURLs         string
 
@@ -380,16 +397,52 @@ var En = Copy{
 		GET /package-intel/v1/ecosystems/{eco}/backup. Requires the Package
 		Intelligence entitlement.
 	`),
+	PackageIntelPackagesShort:    "Package Intelligence by package (api /package-intel/v1/packages)",
+	PackageIntelPackagesGetShort: "Look up one package version by purl or artifact hash",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		Look up one package version by purl or by an artifact's checksum. An
+		argument that starts with pkg: is a purl; anything else is a hash.
+
+		An empty result is not always a clean one: when the API has no record
+		for the version, it says the answer is not decided, and this command
+		warns. By default only affected and under_investigation vulnerabilities
+		are listed; --status all lists every status.
+
+		GET /package-intel/v1/packages. Requires the Package Intelligence
+		entitlement.
+	`),
+	PackageIntelPackagesBatchShort: "Look up many package versions by purl or artifact hash",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		Look up many package versions at once, from arguments, --from-file or
+		stdin, one per line. An input that starts with pkg: is a purl; anything
+		else is a hash. Inputs are sent 100 purls or 1,000 hashes per request.
+
+		Output is the matched records; the count of unmatched inputs goes to
+		stderr, and --full keeps _meta.unmatched. One purl the API cannot read,
+		or one outside the covered ecosystems, fails its whole request.
+
+		POST /package-intel/v1/packages/batch. Requires the Package
+		Intelligence entitlement.
+	`),
 	PackageIntelStatusShort:  "Show Package Intelligence's and each dataset's health",
 	PackageIntelOpenAPIShort: "Print the Package Intelligence OpenAPI document",
 
-	PackageIntelEcosystemsFound:  "%d ecosystems",
-	PackageIntelBackupDownloaded: "Downloaded %d files into %s; a part without a sha256 was not checked",
-	PackageIntelStatusNotOK:      "Package Intelligence is %s: %s",
-	PackageIntelBackupInfo:       "%s backup: %d files, generated %s",
-	PackageIntelBackupFile:       "Downloading %s",
-	PackageIntelBackupNoSHA256:   "%s: the API gave no sha256, so it was not checked",
-	PackageIntelBackupComplete:   "Downloaded and checked %d files into %s",
+	PackageIntelEcosystemsFound:   "%d ecosystems",
+	PackageIntelVersionsFound:     "%d package versions",
+	PackageIntelMatch:             "Match: %s",
+	PackageIntelUndetermined:      "Undetermined, never clean: %s",
+	PackageIntelBatchSkipped:      "Not sent, %d purls whose type no ecosystem covers (counted unmatched): %s",
+	PackageIntelBatchUndetermined: "%s: undetermined, never clean: %s",
+	PackageIntelBackupDownloaded:  "Downloaded %d files into %s; a part without a sha256 was not checked",
+	PackageIntelUndecided:         "Not decided (match: %s): no record answers for this version, so an empty result does not mean it is clean",
+	PackageIntelReputation:        "%s is flagged %s by %s",
+	PackageIntelBatchMatched:      "%d of %d inputs matched",
+	PackageIntelBatchUnmatched:    "%d inputs unmatched; --full lists them in _meta.unmatched",
+	PackageIntelStatusNotOK:       "Package Intelligence is %s: %s",
+	PackageIntelBackupInfo:        "%s backup: %d files, generated %s",
+	PackageIntelBackupFile:        "Downloading %s",
+	PackageIntelBackupNoSHA256:    "%s: the API gave no sha256, so it was not checked",
+	PackageIntelBackupComplete:    "Downloaded and checked %d files into %s",
 
 	PackageIntelFlagKind:         "Only this kind: language or os",
 	PackageIntelFlagName:         "Only packages with this name",
@@ -397,6 +450,9 @@ var En = Copy{
 	PackageIntelFlagBrowseCVE:    "Only packages a CVE affects, e.g. CVE-2021-44228",
 	PackageIntelFlagArch:         "Distro architecture, e.g. amd64, x86_64 (distros only)",
 	PackageIntelFlagUpdatedSince: "Only packages updated since this RFC 3339 time, e.g. 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:    "Hash algorithm when the length is ambiguous: md5, sha1, sha256, sha512 or blake2b-256",
+	PackageIntelFlagPackageType:  "source or binary (distros only)",
+	PackageIntelFlagFromFile:     "Read inputs from a file, one per line (# comments and blank lines skipped)",
 	PackageIntelFlagDir:          "Directory to download into",
 	PackageIntelFlagURLs:         "Print the signed download URLs instead of downloading",
 

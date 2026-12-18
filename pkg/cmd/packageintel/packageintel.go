@@ -36,6 +36,7 @@ func Command() *cobra.Command {
 	}
 	cmd.AddCommand(
 		ecosystems(connect, download),
+		packages(connect),
 		vulnerabilities(),
 		status(connect),
 		openAPI(connect),
