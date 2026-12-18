@@ -35,6 +35,7 @@ func Command() *cobra.Command {
 		Hidden: true,
 	}
 	cmd.AddCommand(
+		ecosystems(connect, download),
 		vulnerabilities(),
 		status(connect),
 		openAPI(connect),
@@ -105,10 +106,7 @@ const maxLimit = 1000
 
 // validate refuses what the API would refuse, before a request.
 func (o *vulnerabilityPackagesOptions) validate() error {
-	if o.limit < 0 || o.limit > maxLimit {
-		return errs.Validation("--limit must be 1 to %d, got %d", maxLimit, o.limit)
-	}
-	return nil
+	return checkLimit(o.limit)
 }
 
 // vulnerabilityPackages lists the packages a CVE affects.
