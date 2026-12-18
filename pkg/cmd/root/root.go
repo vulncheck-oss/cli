@@ -70,6 +70,13 @@ func NewCmdRoot() *cobra.Command {
 			r := rendererFromCmd(cmd)
 			cmd.SetContext(output.WithContext(cmd.Context(), r))
 
+			// Cobra checks required flags and flag groups after this hook,
+			// and its errors classify as internal. Checking here first makes
+			// them validation errors, exit 2.
+			if err := firstErr(cmd.ValidateRequiredFlags(), cmd.ValidateFlagGroups()); err != nil {
+				return ui.FlagErrorWrap(err)
+			}
+
 			// The root command itself only prints help or the version, so
 			// it never needs a token.
 			if cmd.HasParent() && session.IsAuthCheckEnabled(cmd) && cmd.Parent().Name() != "completion" && !session.CheckAuth() {
@@ -95,6 +102,10 @@ func NewCmdRoot() *cobra.Command {
 
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
+	// A flag that does not parse is a validation error, exit 2.
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return ui.FlagErrorWrap(err)
+	})
 
 	cmd.PersistentFlags().BoolP("help", "h", false, "Show help for command")
 	cmd.PersistentFlags().Bool("json", false, "Emit output as JSON on stdout; info/progress are routed to stderr")
@@ -129,6 +140,16 @@ func NewCmdRoot() *cobra.Command {
 	cmd.AddCommand(offline.Command())
 
 	return cmd
+}
+
+// firstErr is the first non-nil error.
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rendererFromCmd resolves the Renderer to use for a given command
