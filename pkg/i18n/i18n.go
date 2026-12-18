@@ -108,6 +108,11 @@ type Copy struct {
 	PackageIntelFlagFullResponse           string
 	PackageIntelHintRoleRequired           string
 
+	PackageIntelStatusShort  string
+	PackageIntelOpenAPIShort string
+
+	PackageIntelStatusNotOK string
+
 	BackupShort            string
 	BackupLong             string
 	BackupListShort        string
@@ -337,6 +342,11 @@ var En = Copy{
 	PackageIntelFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",
 	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
 	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
+
+	PackageIntelStatusShort:  "Show Package Intelligence's and each dataset's health",
+	PackageIntelOpenAPIShort: "Print the Package Intelligence OpenAPI document",
+
+	PackageIntelStatusNotOK: "Package Intelligence is %s: %s",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`

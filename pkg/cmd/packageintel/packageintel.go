@@ -34,7 +34,11 @@ func Command() *cobra.Command {
 		// runs, and `vulncheck commands` lists it with hidden: true.
 		Hidden: true,
 	}
-	cmd.AddCommand(vulnerabilities())
+	cmd.AddCommand(
+		vulnerabilities(),
+		status(connect),
+		openAPI(connect),
+	)
 	return cmd
 }
 
