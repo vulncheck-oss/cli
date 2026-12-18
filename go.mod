@@ -346,3 +346,5 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 	pault.ag/go/debian v0.21.4
 )
+
+replace github.com/blakesmith/ar => github.com/anchore/ar v0.0.0-20261210185226-64d77dffa2cd
