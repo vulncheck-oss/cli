@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	ltable "github.com/charmbracelet/lipgloss/table"
@@ -144,6 +146,23 @@ func versionsTable(w io.Writer, versions []pkgintel.PackageVersion) error {
 		}
 		for _, vuln := range v.Vulnerabilities {
 			t.Row(v.PURL, vuln.ID, string(vuln.Status), deref(vuln.FixedVersion), vuln.Source)
+		}
+	}
+	_, err := fmt.Fprintln(w, t)
+	return err
+}
+
+// filesTable writes one row per package path each file was found at.
+func filesTable(w io.Writer, records []pkgintel.FileRecord) error {
+	t := newTable("SHA-256", "Package", "Path", "Vulnerabilities", "Evidence")
+	for _, rec := range records {
+		for _, m := range rec.Matches {
+			ids := make([]string, 0, len(m.Vulnerabilities))
+			for _, v := range m.Vulnerabilities {
+				ids = append(ids, v.ID)
+			}
+			slices.Sort(ids)
+			t.Row(rec.SHA256, m.PURL, m.Path, strings.Join(slices.Compact(ids), ", "), m.Evidence.Method)
 		}
 	}
 	_, err := fmt.Fprintln(w, t)

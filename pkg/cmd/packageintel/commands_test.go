@@ -118,6 +118,8 @@ func TestEveryRouteHasACommand(t *testing.T) {
 		{"ecosystems", "backup"},
 		{"packages", "get"},
 		{"packages", "batch"},
+		{"files", "get"},
+		{"files", "batch"},
 		{"vulnerabilities", "packages"},
 		{"status"},
 		{"openapi"},
@@ -660,6 +662,98 @@ func TestPackagesBatch(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, stderr, "pkg:npm/a@1: undetermined, never clean: CVE-2024-1")
 	})
+}
+
+const fileRecord = `{"sha1":"s1","git_blob_sha1":"g1","sha256":"abc","size":1,"matches":[` +
+	`{"ecosystem":"maven","purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1","path":"JndiLookup.class",` +
+	`"vulnerabilities":[{"id":"CVE-2021-44228","aliases":[],"status":"affected"}],"evidence":{"method":"fix-commit","kind":"x"}}]}`
+
+func filesPage(next string, rows ...string) string {
+	cursor := ""
+	if next != "" {
+		cursor = fmt.Sprintf(`,"next_cursor":%q`, next)
+	}
+	return fmt.Sprintf(`{"_meta":{"timestamp":"t","total_documents":%d,"tiers":["fix-commit"]%s},"data":[%s]}`,
+		len(rows), cursor, strings.Join(rows, ","))
+}
+
+func TestFilesGet(t *testing.T) {
+	t.Parallel()
+
+	for name, args := range map[string][]string{
+		"no lookup":                {},
+		"--hash with --purl":       {"--hash", "a", "--purl", "pkg:npm/a@1"},
+		"--limit with --hash":      {"--hash", "a", "--limit", "10"},
+		"--all with --purl":        {"--purl", "pkg:npm/a@1", "--cve", "CVE-2021-44228", "--all"},
+		"a bad --cve":              {"--cve", "log4shell"},
+		"an unknown --algorithm":   {"--hash", "a", "--algorithm", "crc32"},
+		"--all with --cursor":      {"--cve", "CVE-2021-44228", "--all", "--cursor", "x"},
+		"a --limit below 0":        {"--cve", "CVE-2021-44228", "--limit", "-1"},
+		"a positional hash":        {"abc"},
+		"--cursor with --purl":     {"--purl", "pkg:npm/a@1", "--cursor", "x"},
+		"--limit over 1000 by cve": {"--cve", "CVE-2021-44228", "--limit", "5000"},
+	} {
+		t.Run(name+" is refused without a request", func(t *testing.T) {
+			t.Parallel()
+			api := newFakeAPI(t, answer(`{}`))
+			_, _, err := execute(t, filesGet(api.connect), output.ModeJSON, args...)
+			require.Error(t, err)
+			assert.Empty(t, api.requests())
+		})
+	}
+
+	t.Run("--cve --all walks every page", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, func(r request) (int, string) {
+			if strings.Contains(r.query, "cursor=p2") {
+				return http.StatusOK, filesPage("", fileRecord)
+			}
+			return http.StatusOK, filesPage("p2", fileRecord)
+		})
+		stdout, stderr, err := execute(t, filesGet(api.connect), output.ModeJSON, "--cve", "CVE-2021-44228", "--tier", "all", "--all")
+		require.NoError(t, err)
+		got := api.requests()
+		require.Len(t, got, 2)
+		assert.Equal(t, "cve=CVE-2021-44228&tier=all", got[0].query)
+		var records []json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(stdout), &records))
+		assert.Len(t, records, 2)
+		assert.Contains(t, stderr, "2 files across 2 pages")
+	})
+
+	t.Run("text output is a table of matches", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(filesPage("", fileRecord)))
+		stdout, _, err := execute(t, filesGet(api.connect), output.ModeText, "--hash", "abc")
+		require.NoError(t, err)
+		for _, want := range []string{"abc", "log4j-core@2.14.1", "JndiLookup.class", "CVE-2021-44228", "fix-commit"} {
+			assert.Contains(t, stdout, want)
+		}
+	})
+}
+
+func TestFilesBatch(t *testing.T) {
+	t.Parallel()
+
+	api := newFakeAPI(t, func(r request) (int, string) {
+		var req struct {
+			Hashes []string `json:"hashes"`
+			Tier   string   `json:"tier"`
+		}
+		_ = json.Unmarshal([]byte(r.body), &req)
+		return http.StatusOK, fmt.Sprintf(`{"_meta":{"timestamp":"t","total_documents":0,"total_submitted":%d,"matched":0,"unmatched":[],"tiers":[%q]},"data":[]}`,
+			len(req.Hashes), req.Tier)
+	})
+	args := []string{"--tier", "all", "--full"}
+	for i := range 1001 {
+		args = append(args, fmt.Sprintf("h%d", i))
+	}
+	stdout, _, err := execute(t, filesBatch(api.connect), output.ModeJSON, args...)
+	require.NoError(t, err)
+	require.Len(t, api.requests(), 2)
+	assert.Contains(t, api.requests()[1].body, `"hashes":["h1000"]`)
+	assert.Contains(t, stdout, `"total_submitted": 1001`)
+	assert.Contains(t, stdout, `"tiers": [`)
 }
 
 func TestStatus(t *testing.T) {

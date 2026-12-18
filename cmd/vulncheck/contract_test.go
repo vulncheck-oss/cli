@@ -246,10 +246,25 @@ func TestContractValidationErrorEnvelope(t *testing.T) {
 	}
 }
 
+// The package-intel group is hidden from help but runs: a lookup with no
+// input is refused as a validation error, before any request.
+func TestContractPackageIntelValidationErrorEnvelope(t *testing.T) {
+	stdout, _, exit := runCLIAuthed(t, "package-intel", "files", "get", "--json")
+	if exit != 2 {
+		t.Fatalf("exit = %d, want 2 (validation)", exit)
+	}
+	m := mustJSON(t, stdout)
+	err, _ := m["error"].(map[string]any)
+	if err == nil || err["code"] != "validation" {
+		t.Errorf("error.code = %v, want validation", err)
+	}
+}
+
 func TestContractFlagErrorsAreValidation(t *testing.T) {
 	for name, args := range map[string][]string{
-		"an unknown flag":     {"cpe", "--json", "--no-such-flag"},
-		"--all with --cursor": {"package-intel", "vulnerabilities", "packages", "CVE-2021-44228", "--all", "--cursor", "x", "--json"},
+		"an unknown flag":          {"cpe", "--json", "--no-such-flag"},
+		"mutually exclusive flags": {"package-intel", "files", "get", "--hash", "a", "--purl", "pkg:npm/a@1", "--json"},
+		"--all with --cursor":      {"package-intel", "vulnerabilities", "packages", "CVE-2021-44228", "--all", "--cursor", "x", "--json"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stdout, _, exit := runCLIAuthed(t, args...)
