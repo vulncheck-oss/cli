@@ -146,3 +146,11 @@ func TestMetaErrorDecodesTheCode(t *testing.T) {
 		})
 	}
 }
+
+func TestMetaErrorCodeThatIsNotAString(t *testing.T) {
+	t.Parallel()
+	var m MetaError
+	require.NoError(t, json.Unmarshal([]byte(`{"error":true,"errors":["rate limited"],"code":429}`), &m))
+	assert.Equal(t, []string{"rate limited"}, m.Errors)
+	assert.Empty(t, m.Code)
+}

@@ -87,23 +87,80 @@ type Copy struct {
 	NvdNextCursor       string
 	NvdFlagFullResponse string
 
-	PackagesShort            string
-	PackagesAffectedByShort  string
-	PackagesAffectedByLong   string
-	PackagesFound            string
-	PackagesFoundAll         string
-	PackagesNextCursor       string
-	PackagesCoverage         string
-	PackagesNotCovered       string
-	PackagesFlagEcosystem    string
-	PackagesFlagStatus       string
-	PackagesFlagRelease      string
-	PackagesFlagPerBinary    string
-	PackagesFlagLimit        string
-	PackagesFlagCursor       string
-	PackagesFlagAll          string
-	PackagesFlagFullResponse string
-	PackagesHintRoleRequired string
+	PackageIntelShort                      string
+	PackageIntelVulnerabilitiesShort       string
+	PackageIntelVulnerabilityPackagesShort string
+	PackageIntelVulnerabilityPackagesLong  string
+	PackageIntelFound                      string
+	PackageIntelFoundAll                   string
+	PackageIntelNextCursor                 string
+	PackageIntelCoverage                   string
+	PackageIntelNotCovered                 string
+	PackageIntelFlagEcosystem              string
+	PackageIntelFlagStatus                 string
+	PackageIntelFlagRelease                string
+	PackageIntelFlagBinary                 string
+	PackageIntelFlagEntitlements           string
+	PackageIntelWalkStopped                string
+	PackageIntelFlagLimit                  string
+	PackageIntelFlagCursor                 string
+	PackageIntelFlagAll                    string
+	PackageIntelFlagFullResponse           string
+	PackageIntelHintRoleRequired           string
+
+	PackageIntelEcosystemsShort         string
+	PackageIntelEcosystemsListShort     string
+	PackageIntelEcosystemsGetShort      string
+	PackageIntelEcosystemsPackagesShort string
+	PackageIntelEcosystemsBackupShort   string
+	PackageIntelEcosystemsBackupLong    string
+	PackageIntelPackagesShort           string
+	PackageIntelPackagesGetShort        string
+	PackageIntelPackagesGetLong         string
+	PackageIntelPackagesBatchShort      string
+	PackageIntelPackagesBatchLong       string
+	PackageIntelFilesShort              string
+	PackageIntelFilesGetShort           string
+	PackageIntelFilesGetLong            string
+	PackageIntelFilesBatchShort         string
+	PackageIntelStatusShort             string
+	PackageIntelOpenAPIShort            string
+
+	PackageIntelEcosystemsFound   string
+	PackageIntelVersionsFound     string
+	PackageIntelFilesFound        string
+	PackageIntelFilesFoundAll     string
+	PackageIntelMatch             string
+	PackageIntelUndecided         string
+	PackageIntelUndetermined      string
+	PackageIntelBatchSkipped      string
+	PackageIntelBatchUndetermined string
+	PackageIntelBackupDownloaded  string
+	PackageIntelReputation        string
+	PackageIntelBatchMatched      string
+	PackageIntelBatchUnmatched    string
+	PackageIntelStatusNotOK       string
+	PackageIntelBackupInfo        string
+	PackageIntelBackupFile        string
+	PackageIntelBackupNoSHA256    string
+	PackageIntelBackupComplete    string
+
+	PackageIntelFlagKind          string
+	PackageIntelFlagName          string
+	PackageIntelFlagNamespace     string
+	PackageIntelFlagBrowseCVE     string
+	PackageIntelFlagArch          string
+	PackageIntelFlagUpdatedSince  string
+	PackageIntelFlagAlgorithm     string
+	PackageIntelFlagPackageType   string
+	PackageIntelFlagFromFile      string
+	PackageIntelFlagHash          string
+	PackageIntelFlagPurl          string
+	PackageIntelFlagFilesCVE      string
+	PackageIntelFlagFileEcosystem string
+	PackageIntelFlagTier          string
+	PackageIntelFlagDir           string
+	PackageIntelFlagURLs          string
 
 	BackupShort            string
 	BackupLong             string
@@ -305,9 +362,10 @@ var En = Copy{
 	NvdNextCursor:       "Next page: --cursor %s",
 	NvdFlagFullResponse: "Output the full NVD response, including totalResults and nextCursor",
 
-	PackagesShort:           "Look up packages by vulnerability (api /package-intel/v1)",
-	PackagesAffectedByShort: "List packages affected by a CVE",
-	PackagesAffectedByLong: heredoc.Doc(`
+	PackageIntelShort:                      "Package Intelligence lookups (api /package-intel/v1)",
+	PackageIntelVulnerabilitiesShort:       "Package Intelligence by vulnerability (api /package-intel/v1/vulnerabilities)",
+	PackageIntelVulnerabilityPackagesShort: "List packages affected by a CVE",
+	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		List the packages a CVE affects, across distros and language ecosystems.
 
 		One row per package and what the CVE states for it: status, fixed_version,
@@ -317,20 +375,120 @@ var En = Copy{
 		GET /package-intel/v1/vulnerabilities/{id}/packages. Requires the Package
 		Intelligence entitlement.
 	`),
-	PackagesFound:            "%d packages",
-	PackagesFoundAll:         "%d packages across %d pages",
-	PackagesNextCursor:       "Next page: --cursor %s",
-	PackagesCoverage:         "Coverage: %d of %d ecosystems covered",
-	PackagesNotCovered:       "Not covered: %s",
-	PackagesFlagEcosystem:    "Only these ecosystems, by catalog id or alias (repeatable or comma-separated), e.g. maven,pypi,debian",
-	PackagesFlagStatus:       "Statuses to list, comma-separated: affected, fixed, not_affected, under_investigation, or all (default affected,under_investigation)",
-	PackagesFlagRelease:      "Distro release as GET /package-intel/v1/ecosystems/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
-	PackagesFlagPerBinary:    "One row per binary package instead of per source package (distros only; language rows are unchanged)",
-	PackagesFlagLimit:        "Rows per page, 1 to 1000 (API default 100)",
-	PackagesFlagCursor:       "Continue from a next_cursor value",
-	PackagesFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",
-	PackagesFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
-	PackagesHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
+	PackageIntelFound:            "%d packages",
+	PackageIntelFoundAll:         "%d packages across %d pages",
+	PackageIntelNextCursor:       "Next page: --cursor %s",
+	PackageIntelCoverage:         "Coverage: %d of %d ecosystems covered",
+	PackageIntelNotCovered:       "Not covered: %s",
+	PackageIntelFlagEcosystem:    "Only these ecosystems, by catalog id or alias (repeatable or comma-separated), e.g. maven,pypi,debian",
+	PackageIntelFlagStatus:       "Statuses to list, comma-separated: affected, fixed, not_affected, under_investigation, or all (default affected,under_investigation)",
+	PackageIntelFlagRelease:      "Distro release as GET /package-intel/v1/ecosystems/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
+	PackageIntelFlagBinary:       "One row per binary package instead of per source package (distros only; language rows are unchanged)",
+	PackageIntelFlagEntitlements: "Paid channels you install from, comma-separated, e.g. ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts; their fixes count toward fixed_version",
+	PackageIntelWalkStopped:      "Stopped early: the API repeated a cursor or sent an empty page; the rest may be missing (next_cursor %s)",
+	PackageIntelFlagLimit:        "Rows per page, 1 to 1000 (API default 100)",
+	PackageIntelFlagCursor:       "Continue from a next_cursor value",
+	PackageIntelFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",
+	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
+	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
+
+	PackageIntelEcosystemsShort:         "Package Intelligence catalog (api /package-intel/v1/ecosystems)",
+	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers",
+	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias",
+	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages",
+	PackageIntelEcosystemsBackupShort:   "Download one ecosystem's dataset",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		Download one ecosystem's dataset, every part of it, into --dir.
+
+		Each part is checked against the sha256 the API gives for it; a part
+		that does not match fails the command and leaves any file already
+		there unchanged. --urls prints the signed download URLs instead of
+		downloading.
+
+		GET /package-intel/v1/ecosystems/{eco}/backup. Requires the Package
+		Intelligence entitlement.
+	`),
+	PackageIntelPackagesShort:    "Package Intelligence by package (api /package-intel/v1/packages)",
+	PackageIntelPackagesGetShort: "Look up one package version by purl or artifact hash",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		Look up one package version by purl or by an artifact's checksum. An
+		argument that starts with pkg: is a purl; anything else is a hash.
+
+		An empty result is not always a clean one: when the API has no record
+		for the version, it says the answer is not decided, and this command
+		warns. By default only affected and under_investigation vulnerabilities
+		are listed; --status all lists every status.
+
+		GET /package-intel/v1/packages. Requires the Package Intelligence
+		entitlement.
+	`),
+	PackageIntelPackagesBatchShort: "Look up many package versions by purl or artifact hash",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		Look up many package versions at once, from arguments, --from-file or
+		stdin, one per line. An input that starts with pkg: is a purl; anything
+		else is a hash. Inputs are sent 100 purls or 1,000 hashes per request.
+
+		Output is the matched records; the count of unmatched inputs goes to
+		stderr, and --full keeps _meta.unmatched. One purl the API cannot read,
+		or one outside the covered ecosystems, fails its whole request.
+
+		POST /package-intel/v1/packages/batch. Requires the Package
+		Intelligence entitlement.
+	`),
+	PackageIntelFilesShort:    "Package Intelligence by file (api /package-intel/v1/files)",
+	PackageIntelFilesGetShort: "Look up vulnerable files by hash, by package or by CVE",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		Look up vulnerable files in one of three ways:
+
+		  --hash   the package versions that ship this file
+		  --purl   every vulnerable file in this package version
+		  --cve    every file that evidences this CVE, a page at a time
+
+		--cve with --hash or --purl keeps only the matches that name the CVE.
+		--cursor, --limit and --all apply to --cve alone.
+
+		GET /package-intel/v1/files. Requires the Package Intelligence
+		entitlement.
+	`),
+	PackageIntelFilesBatchShort: "Look up many file hashes, 1,000 per request",
+	PackageIntelStatusShort:     "Show Package Intelligence's and each dataset's health",
+	PackageIntelOpenAPIShort:    "Print the Package Intelligence OpenAPI document",
+
+	PackageIntelEcosystemsFound:   "%d ecosystems",
+	PackageIntelVersionsFound:     "%d package versions",
+	PackageIntelFilesFound:        "%d files",
+	PackageIntelFilesFoundAll:     "%d files across %d pages",
+	PackageIntelMatch:             "Match: %s",
+	PackageIntelUndetermined:      "Undetermined, never clean: %s",
+	PackageIntelBatchSkipped:      "Not sent, %d purls whose type no ecosystem covers (counted unmatched): %s",
+	PackageIntelBatchUndetermined: "%s: undetermined, never clean: %s",
+	PackageIntelBackupDownloaded:  "Downloaded %d files into %s; a part without a sha256 was not checked",
+	PackageIntelUndecided:         "Not decided (match: %s): no record answers for this version, so an empty result does not mean it is clean",
+	PackageIntelReputation:        "%s is flagged %s by %s",
+	PackageIntelBatchMatched:      "%d of %d inputs matched",
+	PackageIntelBatchUnmatched:    "%d inputs unmatched; --full lists them in _meta.unmatched",
+	PackageIntelStatusNotOK:       "Package Intelligence is %s: %s",
+	PackageIntelBackupInfo:        "%s backup: %d files, generated %s",
+	PackageIntelBackupFile:        "Downloading %s",
+	PackageIntelBackupNoSHA256:    "%s: the API gave no sha256, so it was not checked",
+	PackageIntelBackupComplete:    "Downloaded and checked %d files into %s",
+
+	PackageIntelFlagKind:          "Only this kind: language or os",
+	PackageIntelFlagName:          "Only packages with this name",
+	PackageIntelFlagNamespace:     "Only packages in this namespace",
+	PackageIntelFlagBrowseCVE:     "Only packages a CVE affects, e.g. CVE-2021-44228",
+	PackageIntelFlagArch:          "Distro architecture, e.g. amd64, x86_64 (distros only)",
+	PackageIntelFlagUpdatedSince:  "Only packages updated since this RFC 3339 time, e.g. 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "Hash algorithm when the length is ambiguous: md5, sha1, sha256, sha512 or blake2b-256",
+	PackageIntelFlagPackageType:   "source or binary (distros only)",
+	PackageIntelFlagFromFile:      "Read inputs from a file, one per line (# comments and blank lines skipped)",
+	PackageIntelFlagHash:          "A file's SHA-1, Git blob SHA-1 or SHA-256",
+	PackageIntelFlagPurl:          "A package version's purl",
+	PackageIntelFlagFilesCVE:      "A CVE id, e.g. CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "Only matches in this ecosystem",
+	PackageIntelFlagTier:          "Evidence tiers, comma-separated: fix-commit, distro-patch, version-diff, whole-release, or all (default fix-commit,distro-patch)",
+	PackageIntelFlagDir:           "Directory to download into",
+	PackageIntelFlagURLs:          "Print the signed download URLs instead of downloading",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`

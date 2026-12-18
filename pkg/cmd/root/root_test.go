@@ -106,27 +106,17 @@ func Test_PurlCommand(t *testing.T) {
 	}
 }
 
-// Every spelling of `packages affected-by` reaches the same command. The
-// group is hidden from help until the docs ship; the subcommand is not, so
-// `packages --help` still lists it.
-func Test_PackagesAffectedByCommand(t *testing.T) {
+// The package-intel group and its commands are shown in help.
+func Test_PackageIntelVulnerabilityPackagesCommand(t *testing.T) {
 	t.Parallel()
 
-	root := NewCmdRoot()
-	spellings := map[string][]string{
-		"canonical":    {"packages", "affected-by"},
-		"group alias":  {"pkgs", "affected-by"},
-		"both aliases": {"pkgs", "affected"},
-	}
-	for name, args := range spellings {
-		cmd, rest, err := root.Find(args)
-		require.NoError(t, err, name)
-		assert.Empty(t, rest, name)
-		assert.Equal(t, "affected-by", cmd.Name(), name)
-		assert.Equal(t, i18n.C.PackagesAffectedByShort, cmd.Short, name)
-		assert.False(t, cmd.Hidden, name)
-		assert.True(t, cmd.Parent().Hidden, name)
-	}
+	cmd, rest, err := NewCmdRoot().Find([]string{"package-intel", "vulnerabilities", "packages"})
+	require.NoError(t, err)
+	assert.Empty(t, rest)
+	assert.Equal(t, "packages", cmd.Name())
+	assert.Equal(t, i18n.C.PackageIntelVulnerabilityPackagesShort, cmd.Short)
+	assert.False(t, cmd.Hidden)
+	assert.False(t, cmd.Parent().Parent().Hidden)
 }
 
 func setRootActual(args ...string) (*bytes.Buffer, *cobra.Command) {
