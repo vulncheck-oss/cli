@@ -246,6 +246,24 @@ func TestContractValidationErrorEnvelope(t *testing.T) {
 	}
 }
 
+func TestContractFlagErrorsAreValidation(t *testing.T) {
+	for name, args := range map[string][]string{
+		"an unknown flag":     {"cpe", "--json", "--no-such-flag"},
+		"--all with --cursor": {"package-intel", "vulnerabilities", "packages", "CVE-2021-44228", "--all", "--cursor", "x", "--json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, _, exit := runCLIAuthed(t, args...)
+			if exit != 2 {
+				t.Fatalf("exit = %d, want 2 (validation)\nstdout: %s", exit, stdout)
+			}
+			m := mustJSON(t, stdout)
+			if e, _ := m["error"].(map[string]any); e == nil || e["code"] != "validation" {
+				t.Errorf("error.code = %v, want validation", e)
+			}
+		})
+	}
+}
+
 // ----- stdout / stderr discipline: nothing but JSON on stdout in --json mode -----
 
 func TestContractJSONModeStdoutIsPureJSON(t *testing.T) {
