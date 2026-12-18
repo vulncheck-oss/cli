@@ -43,6 +43,18 @@ func rawRows(bodies ...json.RawMessage) ([]json.RawMessage, error) {
 	return rows, nil
 }
 
+// rawData returns body's data as sent: null when absent.
+func rawData(body json.RawMessage) (json.RawMessage, error) {
+	fields, err := parseRaw(body)
+	if err != nil {
+		return nil, err
+	}
+	if data, ok := fields["data"]; ok {
+		return data, nil
+	}
+	return json.RawMessage("null"), nil
+}
+
 // rawEnvelope returns body with data set to rows, _meta.total_documents set
 // to len(rows) and _meta's other fields set from meta; every other field
 // stays as sent. It is --full's output for several pages or requests under
