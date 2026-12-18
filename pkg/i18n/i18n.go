@@ -108,10 +108,31 @@ type Copy struct {
 	PackageIntelFlagFullResponse           string
 	PackageIntelHintRoleRequired           string
 
-	PackageIntelStatusShort  string
-	PackageIntelOpenAPIShort string
+	PackageIntelEcosystemsShort         string
+	PackageIntelEcosystemsListShort     string
+	PackageIntelEcosystemsGetShort      string
+	PackageIntelEcosystemsPackagesShort string
+	PackageIntelEcosystemsBackupShort   string
+	PackageIntelEcosystemsBackupLong    string
+	PackageIntelStatusShort             string
+	PackageIntelOpenAPIShort            string
 
-	PackageIntelStatusNotOK string
+	PackageIntelEcosystemsFound  string
+	PackageIntelBackupDownloaded string
+	PackageIntelStatusNotOK      string
+	PackageIntelBackupInfo       string
+	PackageIntelBackupFile       string
+	PackageIntelBackupNoSHA256   string
+	PackageIntelBackupComplete   string
+
+	PackageIntelFlagKind         string
+	PackageIntelFlagName         string
+	PackageIntelFlagNamespace    string
+	PackageIntelFlagBrowseCVE    string
+	PackageIntelFlagArch         string
+	PackageIntelFlagUpdatedSince string
+	PackageIntelFlagDir          string
+	PackageIntelFlagURLs         string
 
 	BackupShort            string
 	BackupLong             string
@@ -343,10 +364,41 @@ var En = Copy{
 	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
 	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
 
+	PackageIntelEcosystemsShort:         "Package Intelligence catalog (api /package-intel/v1/ecosystems)",
+	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers",
+	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias",
+	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages",
+	PackageIntelEcosystemsBackupShort:   "Download one ecosystem's dataset",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		Download one ecosystem's dataset, every part of it, into --dir.
+
+		Each part is checked against the sha256 the API gives for it; a part
+		that does not match fails the command and leaves any file already
+		there unchanged. --urls prints the signed download URLs instead of
+		downloading.
+
+		GET /package-intel/v1/ecosystems/{eco}/backup. Requires the Package
+		Intelligence entitlement.
+	`),
 	PackageIntelStatusShort:  "Show Package Intelligence's and each dataset's health",
 	PackageIntelOpenAPIShort: "Print the Package Intelligence OpenAPI document",
 
-	PackageIntelStatusNotOK: "Package Intelligence is %s: %s",
+	PackageIntelEcosystemsFound:  "%d ecosystems",
+	PackageIntelBackupDownloaded: "Downloaded %d files into %s; a part without a sha256 was not checked",
+	PackageIntelStatusNotOK:      "Package Intelligence is %s: %s",
+	PackageIntelBackupInfo:       "%s backup: %d files, generated %s",
+	PackageIntelBackupFile:       "Downloading %s",
+	PackageIntelBackupNoSHA256:   "%s: the API gave no sha256, so it was not checked",
+	PackageIntelBackupComplete:   "Downloaded and checked %d files into %s",
+
+	PackageIntelFlagKind:         "Only this kind: language or os",
+	PackageIntelFlagName:         "Only packages with this name",
+	PackageIntelFlagNamespace:    "Only packages in this namespace",
+	PackageIntelFlagBrowseCVE:    "Only packages a CVE affects, e.g. CVE-2021-44228",
+	PackageIntelFlagArch:         "Distro architecture, e.g. amd64, x86_64 (distros only)",
+	PackageIntelFlagUpdatedSince: "Only packages updated since this RFC 3339 time, e.g. 2026-12-01T00:00:00Z",
+	PackageIntelFlagDir:          "Directory to download into",
+	PackageIntelFlagURLs:         "Print the signed download URLs instead of downloading",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`
