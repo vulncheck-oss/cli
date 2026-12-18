@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/config"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/sdk"
+	pkgintel "github.com/vulncheck-oss/cli/pkg/sdk/packageintel"
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
@@ -57,7 +59,7 @@ func connect(ctx context.Context) *sdk.Client {
 
 type vulnerabilityPackagesOptions struct {
 	ecosystems []string
-	status     string
+	status     []string
 	release    string
 	binary     bool
 	limit      int
@@ -68,20 +70,19 @@ type vulnerabilityPackagesOptions struct {
 	entitlements []string
 }
 
-func (o *vulnerabilityPackagesOptions) params() sdk.ReverseParams {
-	return sdk.ReverseParams{
-		Ecosystems: trimmed(o.ecosystems),
-		Status:     o.status,
-		Release:    o.release,
-		PerBinary:  o.binary,
-		Limit:      o.limit,
-		Cursor:     o.cursor,
-
+func (o *vulnerabilityPackagesOptions) params() pkgintel.ListVulnerabilityPackagesParams {
+	return pkgintel.ListVulnerabilityPackagesParams{
+		Ecosystem:    trimmed(o.ecosystems),
+		Release:      o.release,
+		Status:       trimmed(o.status),
 		Entitlements: trimmed(o.entitlements),
+		Binary:       o.binary,
+		Cursor:       o.cursor,
+		Limit:        o.limit,
 	}
 }
 
-// trimmed drops the spaces around each value, so "maven, pypi" reads as two ids.
+// trimmed drops the spaces around each value, so "maven, pypi" reads as two values.
 func trimmed(values []string) []string {
 	var out []string
 	for _, v := range values {
@@ -136,45 +137,27 @@ func vulnerabilityPackages(connect connector) *cobra.Command {
 				return err
 			}
 
-			client := connect(cmd.Context())
-			response, err := client.GetVulnerabilityPackages(args[0], opts.params())
+			ctx := cmd.Context()
+			client := pkgintel.New(connect(ctx))
+			response, err := client.ListVulnerabilityPackages(ctx, args[0], opts.params())
 			if err != nil {
 				return withHint(err)
 			}
 
 			reportCoverage(r, response.Meta.Coverage)
 
-			if !opts.all {
-				r.Info(i18n.C.PackageIntelFound, len(response.GetData()))
-				if next := response.Next(); next != "" {
-					r.Info(i18n.C.PackageIntelNextCursor, next)
+			pages, last := []*pkgintel.ReverseLookupResponse{response}, response
+			if opts.all {
+				if pages, last, err = walk(ctx, client, args[0], opts.params(), response); err != nil {
+					return withHint(err)
 				}
-				if opts.full {
-					return emitEnvelope(r, response, response.GetData())
-				}
-				return r.JSON(response.GetData())
 			}
-
-			combined, last, pages, err := walk(client, args[0], opts.params(), response)
-			if err != nil {
-				return withHint(err)
-			}
-			r.Info(i18n.C.PackageIntelFoundAll, len(combined), pages)
-			if next := last.Next(); next != "" {
-				r.Warn(i18n.C.PackageIntelWalkStopped, next)
-			}
-
-			if opts.full {
-				// The last page's _meta, so next_cursor reads null once the
-				// walk is done; total_documents counts every row.
-				return emitEnvelope(r, last, combined)
-			}
-			return r.JSON(combined)
+			return emitPages(r, pages, last, opts)
 		},
 	}
 
 	cmd.Flags().StringSliceVar(&opts.ecosystems, "ecosystem", nil, i18n.C.PackageIntelFlagEcosystem)
-	cmd.Flags().StringVar(&opts.status, "status", "", i18n.C.PackageIntelFlagStatus)
+	cmd.Flags().StringSliceVar(&opts.status, "status", nil, i18n.C.PackageIntelFlagStatus)
 	cmd.Flags().StringVar(&opts.release, "release", "", i18n.C.PackageIntelFlagRelease)
 	cmd.Flags().BoolVar(&opts.binary, "binary", false, i18n.C.PackageIntelFlagBinary)
 	cmd.Flags().StringSliceVar(&opts.entitlements, "entitlements", nil, i18n.C.PackageIntelFlagEntitlements)
@@ -188,50 +171,84 @@ func vulnerabilityPackages(connect connector) *cobra.Command {
 	return cmd
 }
 
-// walk follows next_cursor from first until the last page, and returns every
-// row, the last page and the number of pages read. Each page's rows are kept.
-// It stops before asking for a cursor it has already asked for, so a cursor
-// that repeats or cycles cannot loop it, and after an empty page. When it
+// walk follows next_cursor from first and returns the pages whose rows count,
+// first included, and the last page read. It stops before asking for a
+// cursor it has already asked for, so a cursor that repeats or cycles cannot
+// loop it, and after an empty page. Every page's rows are kept. When it
 // stops early the last page's next_cursor is still set.
-func walk(client *sdk.Client, id string, params sdk.ReverseParams, first *sdk.VulnerabilityPackagesResponse) ([]json.RawMessage, *sdk.VulnerabilityPackagesResponse, int, error) {
-	combined := append([]json.RawMessage{}, first.GetData()...)
-	last, pages := first, 1
+func walk(ctx context.Context, client *pkgintel.Client, id string, params pkgintel.ListVulnerabilityPackagesParams, first *pkgintel.ReverseLookupResponse) ([]*pkgintel.ReverseLookupResponse, *pkgintel.ReverseLookupResponse, error) {
+	pages := []*pkgintel.ReverseLookupResponse{first}
+	last := first
 	asked := map[string]struct{}{}
 
-	for cursor := first.Next(); cursor != ""; cursor = last.Next() {
+	for cursor := next(first); cursor != ""; cursor = next(last) {
 		if _, again := asked[cursor]; again {
 			break
 		}
 		asked[cursor] = struct{}{}
 
 		params.Cursor = cursor
-		next, err := client.GetVulnerabilityPackages(id, params)
+		page, err := client.ListVulnerabilityPackages(ctx, id, params)
 		if err != nil {
-			return nil, nil, 0, err
+			return nil, nil, err
 		}
-		pages++
-		last = next
-		combined = append(combined, next.GetData()...)
-		if len(next.GetData()) == 0 {
+		last = page
+		pages = append(pages, page)
+		if len(page.Data) == 0 {
 			break
 		}
 	}
-	return combined, last, pages, nil
+	return pages, last, nil
 }
 
-// emitEnvelope writes page's envelope with rows as its data, for --full.
-func emitEnvelope(r *output.Renderer, page *sdk.VulnerabilityPackagesResponse, rows []json.RawMessage) error {
-	envelope, err := page.Envelope(rows)
+// next is page's next cursor, or "" on the last page.
+func next(page *pkgintel.ReverseLookupResponse) string {
+	if page.Meta.NextCursor == nil {
+		return ""
+	}
+	return *page.Meta.NextCursor
+}
+
+// emitPages writes the pages' rows, as the server sent them, to stdout and
+// the count and next cursor to stderr. With --full the rows go under the
+// last page's envelope, so next_cursor reads null once a walk is done, with
+// total_documents counting every row.
+func emitPages(r *output.Renderer, pages []*pkgintel.ReverseLookupResponse, last *pkgintel.ReverseLookupResponse, opts *vulnerabilityPackagesOptions) error {
+	bodies := make([]json.RawMessage, 0, len(pages))
+	for _, p := range pages {
+		bodies = append(bodies, p.Raw)
+	}
+	rows, err := rawRows(bodies...)
 	if err != nil {
 		return err
 	}
-	return r.JSON(envelope)
+
+	if opts.all {
+		note(r, i18n.C.PackageIntelFoundAll, len(rows), len(pages))
+		if cursor := next(last); cursor != "" {
+			r.Warn(i18n.C.PackageIntelWalkStopped, cursor)
+		}
+	} else {
+		note(r, i18n.C.PackageIntelFound, len(rows))
+		if cursor := next(last); cursor != "" {
+			note(r, i18n.C.PackageIntelNextCursor, cursor)
+		}
+	}
+
+	if opts.full {
+		envelope, err := rawEnvelope(last.Raw, rows, nil)
+		if err != nil {
+			return err
+		}
+		return r.JSON(envelope)
+	}
+	return r.JSON(rows)
 }
 
 // reportCoverage writes how many of the asked-for ecosystems have a reverse
 // index, and names the rest, so an empty result for an uncovered ecosystem
 // does not read as "not affected".
-func reportCoverage(r *output.Renderer, coverage []sdk.ReverseCoverage) {
+func reportCoverage(r *output.Renderer, coverage []pkgintel.ReverseCoverage) {
 	if len(coverage) == 0 {
 		return
 	}
@@ -241,10 +258,19 @@ func reportCoverage(r *output.Renderer, coverage []sdk.ReverseCoverage) {
 			notCovered = append(notCovered, c.Ecosystem)
 		}
 	}
-	r.Info(i18n.C.PackageIntelCoverage, len(coverage)-len(notCovered), len(coverage))
+	note(r, i18n.C.PackageIntelCoverage, len(coverage)-len(notCovered), len(coverage))
 	if len(notCovered) > 0 {
-		r.Info(i18n.C.PackageIntelNotCovered, strings.Join(notCovered, ", "))
+		r.Warn(i18n.C.PackageIntelNotCovered, strings.Join(notCovered, ", "))
 	}
+}
+
+// note writes a status line to stderr, so stdout holds only the output, in
+// text mode as in JSON mode. Quiet silences it.
+func note(r *output.Renderer, format string, args ...any) {
+	if r.Quiet() {
+		return
+	}
+	_, _ = fmt.Fprintln(r.Stderr(), fmt.Sprintf(format, args...))
 }
 
 // withHint classifies err and, when the API refused the token for lacking
@@ -254,7 +280,7 @@ func reportCoverage(r *output.Renderer, coverage []sdk.ReverseCoverage) {
 func withHint(err error) error {
 	var reqErr sdk.ReqError
 	if errors.As(err, &reqErr) &&
-		(reqErr.Reason.Code == sdk.ErrorCodeRoleRequired || reqErr.StatusCode == http.StatusPaymentRequired) {
+		(reqErr.Reason.Code == pkgintel.ErrorCodeRoleRequired || reqErr.StatusCode == http.StatusPaymentRequired) {
 		return errs.Classify(err).WithHint("%s", i18n.C.PackageIntelHintRoleRequired)
 	}
 	return err
