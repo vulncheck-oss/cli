@@ -246,8 +246,7 @@ func TestContractValidationErrorEnvelope(t *testing.T) {
 	}
 }
 
-// The package-intel group is hidden from help but runs: a lookup with no
-// input is refused as a validation error, before any request.
+// A package-intel lookup with no input is refused as a validation error, before any request.
 func TestContractPackageIntelValidationErrorEnvelope(t *testing.T) {
 	stdout, _, exit := runCLIAuthed(t, "package-intel", "files", "get", "--json")
 	if exit != 2 {
