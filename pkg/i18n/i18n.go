@@ -119,11 +119,17 @@ type Copy struct {
 	PackageIntelPackagesGetLong         string
 	PackageIntelPackagesBatchShort      string
 	PackageIntelPackagesBatchLong       string
+	PackageIntelFilesShort              string
+	PackageIntelFilesGetShort           string
+	PackageIntelFilesGetLong            string
+	PackageIntelFilesBatchShort         string
 	PackageIntelStatusShort             string
 	PackageIntelOpenAPIShort            string
 
 	PackageIntelEcosystemsFound   string
 	PackageIntelVersionsFound     string
+	PackageIntelFilesFound        string
+	PackageIntelFilesFoundAll     string
 	PackageIntelMatch             string
 	PackageIntelUndecided         string
 	PackageIntelUndetermined      string
@@ -139,17 +145,22 @@ type Copy struct {
 	PackageIntelBackupNoSHA256    string
 	PackageIntelBackupComplete    string
 
-	PackageIntelFlagKind         string
-	PackageIntelFlagName         string
-	PackageIntelFlagNamespace    string
-	PackageIntelFlagBrowseCVE    string
-	PackageIntelFlagArch         string
-	PackageIntelFlagUpdatedSince string
-	PackageIntelFlagAlgorithm    string
-	PackageIntelFlagPackageType  string
-	PackageIntelFlagFromFile     string
-	PackageIntelFlagDir          string
-	PackageIntelFlagURLs         string
+	PackageIntelFlagKind          string
+	PackageIntelFlagName          string
+	PackageIntelFlagNamespace     string
+	PackageIntelFlagBrowseCVE     string
+	PackageIntelFlagArch          string
+	PackageIntelFlagUpdatedSince  string
+	PackageIntelFlagAlgorithm     string
+	PackageIntelFlagPackageType   string
+	PackageIntelFlagFromFile      string
+	PackageIntelFlagHash          string
+	PackageIntelFlagPurl          string
+	PackageIntelFlagFilesCVE      string
+	PackageIntelFlagFileEcosystem string
+	PackageIntelFlagTier          string
+	PackageIntelFlagDir           string
+	PackageIntelFlagURLs          string
 
 	BackupShort            string
 	BackupLong             string
@@ -424,11 +435,29 @@ var En = Copy{
 		POST /package-intel/v1/packages/batch. Requires the Package
 		Intelligence entitlement.
 	`),
-	PackageIntelStatusShort:  "Show Package Intelligence's and each dataset's health",
-	PackageIntelOpenAPIShort: "Print the Package Intelligence OpenAPI document",
+	PackageIntelFilesShort:    "Package Intelligence by file (api /package-intel/v1/files)",
+	PackageIntelFilesGetShort: "Look up vulnerable files by hash, by package or by CVE",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		Look up vulnerable files in one of three ways:
+
+		  --hash   the package versions that ship this file
+		  --purl   every vulnerable file in this package version
+		  --cve    every file that evidences this CVE, a page at a time
+
+		--cve with --hash or --purl keeps only the matches that name the CVE.
+		--cursor, --limit and --all apply to --cve alone.
+
+		GET /package-intel/v1/files. Requires the Package Intelligence
+		entitlement.
+	`),
+	PackageIntelFilesBatchShort: "Look up many file hashes, 1,000 per request",
+	PackageIntelStatusShort:     "Show Package Intelligence's and each dataset's health",
+	PackageIntelOpenAPIShort:    "Print the Package Intelligence OpenAPI document",
 
 	PackageIntelEcosystemsFound:   "%d ecosystems",
 	PackageIntelVersionsFound:     "%d package versions",
+	PackageIntelFilesFound:        "%d files",
+	PackageIntelFilesFoundAll:     "%d files across %d pages",
 	PackageIntelMatch:             "Match: %s",
 	PackageIntelUndetermined:      "Undetermined, never clean: %s",
 	PackageIntelBatchSkipped:      "Not sent, %d purls whose type no ecosystem covers (counted unmatched): %s",
@@ -444,17 +473,22 @@ var En = Copy{
 	PackageIntelBackupNoSHA256:    "%s: the API gave no sha256, so it was not checked",
 	PackageIntelBackupComplete:    "Downloaded and checked %d files into %s",
 
-	PackageIntelFlagKind:         "Only this kind: language or os",
-	PackageIntelFlagName:         "Only packages with this name",
-	PackageIntelFlagNamespace:    "Only packages in this namespace",
-	PackageIntelFlagBrowseCVE:    "Only packages a CVE affects, e.g. CVE-2021-44228",
-	PackageIntelFlagArch:         "Distro architecture, e.g. amd64, x86_64 (distros only)",
-	PackageIntelFlagUpdatedSince: "Only packages updated since this RFC 3339 time, e.g. 2026-12-01T00:00:00Z",
-	PackageIntelFlagAlgorithm:    "Hash algorithm when the length is ambiguous: md5, sha1, sha256, sha512 or blake2b-256",
-	PackageIntelFlagPackageType:  "source or binary (distros only)",
-	PackageIntelFlagFromFile:     "Read inputs from a file, one per line (# comments and blank lines skipped)",
-	PackageIntelFlagDir:          "Directory to download into",
-	PackageIntelFlagURLs:         "Print the signed download URLs instead of downloading",
+	PackageIntelFlagKind:          "Only this kind: language or os",
+	PackageIntelFlagName:          "Only packages with this name",
+	PackageIntelFlagNamespace:     "Only packages in this namespace",
+	PackageIntelFlagBrowseCVE:     "Only packages a CVE affects, e.g. CVE-2021-44228",
+	PackageIntelFlagArch:          "Distro architecture, e.g. amd64, x86_64 (distros only)",
+	PackageIntelFlagUpdatedSince:  "Only packages updated since this RFC 3339 time, e.g. 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "Hash algorithm when the length is ambiguous: md5, sha1, sha256, sha512 or blake2b-256",
+	PackageIntelFlagPackageType:   "source or binary (distros only)",
+	PackageIntelFlagFromFile:      "Read inputs from a file, one per line (# comments and blank lines skipped)",
+	PackageIntelFlagHash:          "A file's SHA-1, Git blob SHA-1 or SHA-256",
+	PackageIntelFlagPurl:          "A package version's purl",
+	PackageIntelFlagFilesCVE:      "A CVE id, e.g. CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "Only matches in this ecosystem",
+	PackageIntelFlagTier:          "Evidence tiers, comma-separated: fix-commit, distro-patch, version-diff, whole-release, or all (default fix-commit,distro-patch)",
+	PackageIntelFlagDir:           "Directory to download into",
+	PackageIntelFlagURLs:          "Print the signed download URLs instead of downloading",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`
