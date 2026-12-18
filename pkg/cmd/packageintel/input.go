@@ -1,11 +1,14 @@
 package packageintel
 
 import (
+	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/errs"
+	"github.com/vulncheck-oss/cli/internal/output"
 )
 
 // oneArg accepts exactly one argument, named what in the error.
@@ -66,6 +69,63 @@ func checkTime(flag, value string) error {
 		return errs.Validation("%s expects an RFC 3339 time such as 2026-12-01T00:00:00Z, got %q", flag, value)
 	}
 	return nil
+}
+
+// isPURL reports whether an input is a purl; anything else is a hash.
+func isPURL(input string) bool {
+	return strings.HasPrefix(strings.ToLower(input), "pkg:")
+}
+
+// distinct is items without repeats, in first-seen order and as submitted,
+// hashes compared without case. The API counts a repeat once per request,
+// so a repeat split across two requests would count twice.
+func distinct(items []string) []string {
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		key := item
+		if !isPURL(item) {
+			key = strings.ToLower(item)
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
+}
+
+// purlType is a purl's type, lowercased: npm for pkg:npm/lodash@4.17.20.
+func purlType(purl string) string {
+	rest := strings.TrimPrefix(strings.ToLower(purl), "pkg:")
+	rest = strings.TrimLeft(rest, "/")
+	if i := strings.IndexAny(rest, "/@?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest
+}
+
+// chunks splits items into runs of at most size.
+func chunks(items []string, size int) [][]string {
+	var out [][]string
+	for len(items) > size {
+		out = append(out, items[:size])
+		items = items[size:]
+	}
+	if len(items) > 0 {
+		out = append(out, items)
+	}
+	return out
+}
+
+// stdinIfPiped is stdin when it is not a terminal, so a batch read never
+// blocks on one.
+func stdinIfPiped() io.Reader {
+	if output.IsTTY(os.Stdin) {
+		return nil
+	}
+	return os.Stdin
 }
 
 // walkPages follows a cursor from first and returns every page read, first

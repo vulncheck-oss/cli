@@ -59,6 +59,31 @@ func answer(body string) func(request) (int, string) {
 	return func(request) (int, string) { return http.StatusOK, body }
 }
 
+// catalog is an /ecosystems answer that covers npm and pypi.
+const catalog = `{"_meta":{"timestamp":"t"},"data":[{"id":"npm","kind":"language","purl_types":["npm"]},{"id":"pypi","kind":"language","purl_types":["PyPI"]}]}`
+
+// withCatalog answers /ecosystems with catalog and the rest with respond.
+func withCatalog(respond func(request) (int, string)) func(request) (int, string) {
+	return func(r request) (int, string) {
+		if r.path == "/package-intel/v1/ecosystems" {
+			return http.StatusOK, catalog
+		}
+		return respond(r)
+	}
+}
+
+// batches is the batch requests, without the catalog lookup.
+func (f *fakeAPI) batches() []request {
+	all := f.requests()
+	out := make([]request, 0, len(all))
+	for _, r := range all {
+		if strings.HasSuffix(r.path, "/batch") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func (f *fakeAPI) requests() []request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -91,6 +116,8 @@ func TestEveryRouteHasACommand(t *testing.T) {
 		{"ecosystems", "get"},
 		{"ecosystems", "packages"},
 		{"ecosystems", "backup"},
+		{"packages", "get"},
+		{"packages", "batch"},
 		{"vulnerabilities", "packages"},
 		{"status"},
 		{"openapi"},
@@ -365,6 +392,276 @@ func TestEcosystemsBackup(t *testing.T) {
 	})
 }
 
+const lodash = `{"purl":"pkg:npm/lodash@4.17.20","ecosystem":"npm","kind":"language","name":"lodash","namespace":"","version":"4.17.20",` +
+	`"published_at":null,"updated_at":null,"licenses":[],"artifacts":[],"upgrade":[],"reputation":null,` +
+	`"vulnerabilities":[{"id":"CVE-2021-23337","aliases":[],"status":"affected","fixed_version":"4.17.21","affected_range":null,"remediations":[],"source":"ghsa","inherited_from":null}]}`
+
+func lookupBody(decided bool, match string, rows ...string) string {
+	return fmt.Sprintf(`{"_meta":{"timestamp":"t","total_documents":%d,"query":{},"match":%q,"decided":%t,"undetermined":[]},"data":[%s]}`,
+		len(rows), match, decided, strings.Join(rows, ","))
+}
+
+func TestPackagesGet(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a purl and a hash reach the wire as purl= and hash=", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(lookupBody(true, "exact")))
+		_, _, err := execute(t, packagesGet(api.connect), output.ModeJSON, "pkg:npm/lodash@4.17.20", "--status", "all")
+		require.NoError(t, err)
+		_, _, err = execute(t, packagesGet(api.connect), output.ModeJSON, "ABCDEF", "--algorithm", "sha256")
+		require.NoError(t, err)
+		got := api.requests()
+		assert.Equal(t, "purl=pkg%3Anpm%2Flodash%404.17.20&status=all", got[0].query)
+		assert.Equal(t, "algorithm=sha256&hash=ABCDEF", got[1].query)
+	})
+
+	t.Run("an undecided answer warns that empty is not clean", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(lookupBody(false, "none")))
+		stdout, stderr, err := execute(t, packagesGet(api.connect), output.ModeJSON, "pkg:npm/definitely-not-real@1.0.0")
+		require.NoError(t, err)
+		assert.JSONEq(t, `[]`, stdout)
+		assert.Contains(t, stderr, "Not decided (match: none)")
+	})
+
+	t.Run("an undetermined CVE warns", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Replace(lookupBody(true, "exact"), `"undetermined":[]`, `"undetermined":["CVE-2024-1"]`, 1)
+		api := newFakeAPI(t, answer(body))
+		_, stderr, err := execute(t, packagesGet(api.connect), output.ModeText, "pkg:npm/a@1")
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "Undetermined, never clean: CVE-2024-1")
+	})
+
+	t.Run("a malicious package warns", func(t *testing.T) {
+		t.Parallel()
+		flagged := strings.Replace(lodash, `"reputation":null`, `"reputation":{"malicious":{"ids":["MAL-1"],"source":"osv"}}`, 1)
+		api := newFakeAPI(t, answer(lookupBody(true, "exact", flagged)))
+		_, stderr, err := execute(t, packagesGet(api.connect), output.ModeJSON, "pkg:npm/lodash@4.17.20")
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "pkg:npm/lodash@4.17.20 is flagged malicious by osv")
+	})
+
+	t.Run("text output is a table of vulnerabilities", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(lookupBody(true, "exact", lodash)))
+		stdout, _, err := execute(t, packagesGet(api.connect), output.ModeText, "pkg:npm/lodash@4.17.20")
+		require.NoError(t, err)
+		for _, want := range []string{"pkg:npm/lodash@4.17.20", "CVE-2021-23337", "affected", "4.17.21"} {
+			assert.Contains(t, stdout, want)
+		}
+	})
+
+	t.Run("--full keeps _meta", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(lookupBody(true, "exact")))
+		stdout, _, err := execute(t, packagesGet(api.connect), output.ModeText, "pkg:npm/lodash@4.17.20", "--full")
+		require.NoError(t, err)
+		assert.Contains(t, stdout, `"decided": true`)
+		assert.Contains(t, stdout, `"data": []`)
+	})
+
+	t.Run("a bad --package-type is refused without a request", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(`{}`))
+		_, _, err := execute(t, packagesGet(api.connect), output.ModeJSON, "pkg:deb/debian/openssl@3", "--package-type", "src")
+		require.Error(t, err)
+		assert.Empty(t, api.requests())
+	})
+}
+
+// batchBody answers a /packages/batch request: one record per purl, the
+// hashes unmatched.
+func batchBody(r request) (int, string) {
+	var req struct {
+		PURLs  []string `json:"purls"`
+		Hashes []string `json:"hashes"`
+	}
+	_ = json.Unmarshal([]byte(r.body), &req)
+	rows := make([]string, 0, len(req.PURLs))
+	for _, p := range req.PURLs {
+		rows = append(rows, fmt.Sprintf(`{"purl":%q}`, p))
+	}
+	unmatched, _ := json.Marshal(nonNil(req.Hashes))
+	return http.StatusOK, fmt.Sprintf(
+		`{"_benchmark":1,"_meta":{"timestamp":"t","total_documents":%d,"total_submitted":%d,"matched":%d,"unmatched":%s},"data":[%s]}`,
+		len(rows), len(req.PURLs)+len(req.Hashes), len(rows), unmatched, strings.Join(rows, ","))
+}
+
+func TestPackagesBatch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("inputs go 100 purls or 1,000 hashes a request and merge into one answer", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		args := []string{"--status", "affected,fixed", "--full"}
+		for i := range 150 {
+			args = append(args, fmt.Sprintf("pkg:npm/p%d@1", i))
+		}
+		args = append(args, "aaaa", "bbbb")
+
+		stdout, stderr, err := execute(t, packagesBatch(api.connect), output.ModeJSON, args...)
+		require.NoError(t, err)
+
+		got := api.batches()
+		require.Len(t, got, 3)
+		for i, want := range []int{100, 50, 0} {
+			var body struct {
+				PURLs  []string `json:"purls"`
+				Hashes []string `json:"hashes"`
+				Status string   `json:"status"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(got[i].body), &body))
+			assert.Len(t, body.PURLs, want)
+			assert.Equal(t, "affected,fixed", body.Status)
+		}
+
+		var out struct {
+			Benchmark float64 `json:"_benchmark"`
+			Meta      struct {
+				TotalDocuments int      `json:"total_documents"`
+				TotalSubmitted int      `json:"total_submitted"`
+				Matched        int      `json:"matched"`
+				Unmatched      []string `json:"unmatched"`
+			} `json:"_meta"`
+			Data []struct{ PURL string } `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &out))
+		assert.Equal(t, 3.0, out.Benchmark)
+		assert.Equal(t, 150, out.Meta.TotalDocuments)
+		assert.Equal(t, 152, out.Meta.TotalSubmitted)
+		assert.Equal(t, 150, out.Meta.Matched)
+		assert.Equal(t, []string{"aaaa", "bbbb"}, out.Meta.Unmatched)
+		assert.Equal(t, "pkg:npm/p149@1", out.Data[149].PURL)
+		assert.Contains(t, stderr, "150 of 152 inputs matched")
+		assert.Contains(t, stderr, "2 inputs unmatched")
+	})
+
+	t.Run("a repeat is sent once", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		args := []string{"--full"}
+		for i := range 100 {
+			args = append(args, fmt.Sprintf("pkg:npm/p%d@1", i))
+		}
+		args = append(args, "pkg:npm/p0@1")
+		stdout, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, args...)
+		require.NoError(t, err)
+		require.Len(t, api.batches(), 1)
+		var out struct {
+			Meta struct {
+				TotalSubmitted int `json:"total_submitted"`
+			} `json:"_meta"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &out))
+		assert.Equal(t, 100, out.Meta.TotalSubmitted)
+	})
+
+	t.Run("--full keeps fields the CLI does not know", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(answer(`{"_benchmark":2,"_meta":{"timestamp":"t","total_documents":1,"total_submitted":1,"matched":1,"unmatched":[],"extra":"kept"},"data":[{"purl":"pkg:npm/a@1","new_field":{"x":1},"licenses":null}]}`)))
+		stdout, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "--full", "pkg:npm/a@1")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"_benchmark":2,"_meta":{"timestamp":"t","total_documents":1,"total_submitted":1,"matched":1,"unmatched":[],"extra":"kept"},"data":[{"purl":"pkg:npm/a@1","new_field":{"x":1},"licenses":null}]}`, stdout)
+	})
+
+	t.Run("text mode keeps the counts off stdout", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		stdout, stderr, err := execute(t, packagesBatch(api.connect), output.ModeText, "--full", "pkg:npm/a@1", "abcd")
+		require.NoError(t, err)
+		assert.True(t, json.Valid([]byte(stdout)), stdout)
+		assert.Contains(t, stderr, "1 of 2 inputs matched")
+	})
+
+	t.Run("--from-file is read", func(t *testing.T) {
+		t.Parallel()
+		file := filepath.Join(t.TempDir(), "purls.txt")
+		require.NoError(t, os.WriteFile(file, []byte("# deps\npkg:npm/a@1\n\npkg:npm/b@2\n"), 0o600))
+		api := newFakeAPI(t, withCatalog(batchBody))
+		stdout, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "--from-file", file)
+		require.NoError(t, err)
+		assert.JSONEq(t, `[{"purl":"pkg:npm/a@1"},{"purl":"pkg:npm/b@2"}]`, stdout)
+	})
+
+	t.Run("a refused request fails the command", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(func(request) (int, string) {
+			return http.StatusUnprocessableEntity, `{"error":true,"code":"purl_invalid","errors":["pkg:npm/zlib@1"]}`
+		}))
+		_, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "pkg:npm/zlib@1")
+		require.Error(t, err)
+	})
+
+	t.Run("a purl whose type no ecosystem covers is not sent and counts unmatched", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		stdout, stderr, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "--full",
+			"pkg:generic/x@1", "pkg:npm/a@1", "pkg:pypi/requests@2")
+		require.NoError(t, err)
+		require.Len(t, api.batches(), 1)
+		assert.Contains(t, api.batches()[0].body, `"purls":["pkg:npm/a@1","pkg:pypi/requests@2"]`)
+		assert.Contains(t, stderr, "Not sent, 1 purls")
+		var out struct {
+			Meta struct {
+				TotalSubmitted int      `json:"total_submitted"`
+				Unmatched      []string `json:"unmatched"`
+			} `json:"_meta"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &out))
+		assert.Equal(t, 3, out.Meta.TotalSubmitted)
+		assert.Equal(t, []string{"pkg:generic/x@1"}, out.Meta.Unmatched)
+	})
+
+	t.Run("only uncovered purls send nothing and answer all unmatched", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		stdout, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "--full", "pkg:generic/x@1")
+		require.NoError(t, err)
+		assert.Empty(t, api.batches())
+		assert.JSONEq(t, `{"_benchmark":0,"_meta":{"total_documents":0,"total_submitted":1,"matched":0,"unmatched":["pkg:generic/x@1"]},"data":[]}`, stdout)
+	})
+
+	t.Run("unmatched lists the purls as submitted, then the hashes", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(func(r request) (int, string) {
+			if strings.Contains(r.body, `"hashes"`) {
+				return http.StatusOK, `{"_meta":{"timestamp":"t","total_submitted":1,"matched":0,"unmatched":["abcdef0123"]},"data":[]}`
+			}
+			return http.StatusOK, `{"_meta":{"timestamp":"t","total_submitted":2,"matched":1,"unmatched":["pkg:npm/b@1"]},"data":[{"purl":"pkg:npm/a@1"}]}`
+		}))
+		stdout, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "--full",
+			"pkg:npm/b@1", "abcdef0123", "pkg:generic/x@1", "pkg:npm/a@1")
+		require.NoError(t, err)
+		var out struct {
+			Meta struct {
+				Unmatched []string `json:"unmatched"`
+			} `json:"_meta"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(stdout), &out))
+		assert.Equal(t, []string{"pkg:npm/b@1", "pkg:generic/x@1", "abcdef0123"}, out.Meta.Unmatched)
+	})
+
+	t.Run("arguments are trimmed", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(batchBody))
+		_, _, err := execute(t, packagesBatch(api.connect), output.ModeJSON, " pkg:npm/a@1 ", "")
+		require.NoError(t, err)
+		require.Len(t, api.batches(), 1)
+		assert.Contains(t, api.batches()[0].body, `"purls":["pkg:npm/a@1"]`)
+		assert.NotContains(t, api.batches()[0].body, `"hashes":[`)
+	})
+
+	t.Run("an undetermined purl warns", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, withCatalog(answer(`{"_meta":{"timestamp":"t","total_documents":0,"total_submitted":1,"matched":0,"unmatched":[],"undetermined":{"pkg:npm/a@1":["CVE-2024-1"]}},"data":[]}`)))
+		_, stderr, err := execute(t, packagesBatch(api.connect), output.ModeJSON, "pkg:npm/a@1")
+		require.NoError(t, err)
+		assert.Contains(t, stderr, "pkg:npm/a@1: undetermined, never clean: CVE-2024-1")
+	})
+}
+
 func TestStatus(t *testing.T) {
 	t.Parallel()
 
@@ -387,6 +684,36 @@ func TestStatus(t *testing.T) {
 		assert.JSONEq(t, `{"openapi":"3.1.0"}`, stdout)
 		assert.Equal(t, "/package-intel/v1/openapi.json", api.requests()[0].path)
 	})
+}
+
+func TestDistinct(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{}, distinct(nil))
+	assert.Equal(t, []string{"b", "a", "c"}, distinct([]string{"b", "a", "b", "c", "a"}))
+	assert.Equal(t, []string{"ABCD", "pkg:npm/A@1", "pkg:npm/a@1"}, distinct([]string{"ABCD", "abcd", "pkg:npm/A@1", "pkg:npm/a@1"}), "hashes ignore case; purls keep it; the first is kept as submitted")
+}
+
+func TestPURLType(t *testing.T) {
+	t.Parallel()
+
+	for purl, want := range map[string]string{
+		"pkg:npm/lodash@4.17.20":          "npm",
+		"pkg:PyPI/requests":               "pypi",
+		"pkg:deb/debian/openssl@3?arch=x": "deb",
+		"pkg://maven/org.a/b@1":           "maven",
+		"pkg:generic":                     "generic",
+	} {
+		assert.Equal(t, want, purlType(purl), purl)
+	}
+}
+
+func TestChunks(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, chunks(nil, 2))
+	assert.Equal(t, [][]string{{"a", "b"}, {"c"}}, chunks([]string{"a", "b", "c"}, 2))
+	assert.Equal(t, [][]string{{"a", "b"}}, chunks([]string{"a", "b"}, 2))
 }
 
 func TestWalkPagesStopsOnACycle(t *testing.T) {
