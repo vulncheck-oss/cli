@@ -106,8 +106,7 @@ func Test_PurlCommand(t *testing.T) {
 	}
 }
 
-// The package-intel group is hidden from help until the docs ship; its
-// commands are not, so `package-intel --help` still lists them.
+// The package-intel group and its commands are shown in help.
 func Test_PackageIntelVulnerabilityPackagesCommand(t *testing.T) {
 	t.Parallel()
 
@@ -117,7 +116,7 @@ func Test_PackageIntelVulnerabilityPackagesCommand(t *testing.T) {
 	assert.Equal(t, "packages", cmd.Name())
 	assert.Equal(t, i18n.C.PackageIntelVulnerabilityPackagesShort, cmd.Short)
 	assert.False(t, cmd.Hidden)
-	assert.True(t, cmd.Parent().Parent().Hidden)
+	assert.False(t, cmd.Parent().Parent().Hidden)
 }
 
 func setRootActual(args ...string) (*bytes.Buffer, *cobra.Command) {

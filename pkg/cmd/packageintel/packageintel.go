@@ -30,9 +30,6 @@ func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "package-intel <command>",
 		Short: i18n.C.PackageIntelShort,
-		// Hidden from help until the Package Intelligence docs ship. It still
-		// runs, and `vulncheck commands` lists it with hidden: true.
-		Hidden: true,
 	}
 	cmd.AddCommand(
 		ecosystems(connect, download),

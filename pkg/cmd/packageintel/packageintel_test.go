@@ -91,7 +91,7 @@ func TestCommandStructure(t *testing.T) {
 	cmd := Command()
 	assert.Equal(t, "package-intel", cmd.Name())
 	assert.Empty(t, cmd.Aliases)
-	assert.True(t, cmd.Hidden, "hidden from help until the docs ship")
+	assert.False(t, cmd.Hidden)
 
 	sub, rest, err := cmd.Find([]string{"vulnerabilities", "packages"})
 	require.NoError(t, err)
