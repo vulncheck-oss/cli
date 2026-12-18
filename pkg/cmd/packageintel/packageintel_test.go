@@ -1,4 +1,4 @@
-package packages
+package packageintel
 
 import (
 	"bytes"
@@ -39,7 +39,7 @@ func page(next string, rows ...string) string {
 		len(rows), cursor, coverage, strings.Join(rows, ","))
 }
 
-// run executes `affected-by <args>` against a fake API and returns stdout and
+// run executes `vulnerabilities packages <args>` against a fake API and returns stdout and
 // stderr. The fake is reached through the command's connector, so no
 // process-wide state changes and tests run in parallel.
 func run(t *testing.T, handler http.HandlerFunc, args ...string) (string, string, error) {
@@ -51,7 +51,7 @@ func run(t *testing.T, handler http.HandlerFunc, args ...string) (string, string
 	var stdout, stderr bytes.Buffer
 	renderer := output.New(output.Options{Mode: output.ModeJSON, Stdout: &stdout, Stderr: &stderr})
 
-	cmd := affectedBy(func(ctx context.Context) *sdk.Client {
+	cmd := vulnerabilityPackages(func(ctx context.Context) *sdk.Client {
 		return sdk.Connect(srv.URL, "vulncheck_test_token").WithContext(ctx)
 	})
 	cmd.SetArgs(args)
@@ -79,25 +79,27 @@ func TestCommandStructure(t *testing.T) {
 	t.Parallel()
 
 	cmd := Command()
-	assert.Equal(t, "packages", cmd.Name())
-	assert.Equal(t, []string{"pkgs"}, cmd.Aliases)
+	assert.Equal(t, "package-intel", cmd.Name())
+	assert.Empty(t, cmd.Aliases)
 	assert.True(t, cmd.Hidden, "hidden from help until the docs ship")
 
-	sub, _, err := cmd.Find([]string{"affected"})
+	sub, rest, err := cmd.Find([]string{"vulnerabilities", "packages"})
 	require.NoError(t, err)
-	assert.Equal(t, "affected-by", sub.Name())
-	assert.Equal(t, []string{"affected"}, sub.Aliases)
+	assert.Empty(t, rest)
+	assert.Equal(t, "packages", sub.Name())
+	assert.Equal(t, "vulnerabilities", sub.Parent().Name())
+	assert.Empty(t, sub.Aliases)
 	assert.NotEmpty(t, sub.Short)
 	assert.NotEmpty(t, sub.Example)
 }
 
-// --release and --per-binary only ever change distro rows. The help says so,
+// --release and --binary only ever change distro rows. The help says so,
 // or a language-ecosystem user reads an unchanged result as a bug.
 func TestDistroOnlyFlagsSayDistrosOnly(t *testing.T) {
 	t.Parallel()
 
-	cmd := AffectedBy()
-	for _, name := range []string{"release", "per-binary"} {
+	cmd := vulnerabilityPackages(connect)
+	for _, name := range []string{"release", "binary"} {
 		flag := cmd.Flags().Lookup(name)
 		require.NotNil(t, flag, name)
 		assert.Contains(t, flag.Usage, "distros only", name)
@@ -111,15 +113,22 @@ func TestArgs(t *testing.T) {
 		args    []string
 		wantErr bool
 	}{
-		"no CVE":       {nil, true},
-		"one CVE":      {[]string{"CVE-2021-44228"}, false},
-		"two CVEs":     {[]string{"CVE-2021-44228", "CVE-2023-0286"}, true},
-		"three values": {[]string{"a", "b", "c"}, true},
+		"no CVE":           {nil, true},
+		"one CVE":          {[]string{"CVE-2021-44228"}, false},
+		"two CVEs":         {[]string{"CVE-2021-44228", "CVE-2023-0286"}, true},
+		"three values":     {[]string{"a", "b", "c"}, true},
+		"a lower-case CVE": {[]string{"cve-2021-44228"}, false},
+		"a five-digit CVE": {[]string{"CVE-2024-12345"}, false},
+		"a GHSA id":        {[]string{"GHSA-jfh8-c2jp-5v3q"}, true},
+		"an empty id":      {[]string{""}, true},
+		"a dot id":         {[]string{"."}, true},
+		"a dot-dot id":     {[]string{".."}, true},
+		"a path":           {[]string{"CVE-2021-44228/../x"}, true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cmd := AffectedBy()
+			cmd := vulnerabilityPackages(connect)
 			err := cmd.Args(cmd, tt.args)
 			if !tt.wantErr {
 				assert.NoError(t, err)
@@ -147,8 +156,8 @@ func TestFlagsReachTheWire(t *testing.T) {
 		"status, limit and cursor are sent unchanged": {
 			[]string{"--status", "all", "--limit", "5", "--cursor", "abc"}, "cursor=abc&limit=5&status=all",
 		},
-		"per-binary and release are sent as binary and release": {
-			[]string{"--ecosystem", "debian", "--release", "12", "--per-binary"}, "binary=true&ecosystem=debian&release=12",
+		"binary and release are sent as binary and release": {
+			[]string{"--ecosystem", "debian", "--release", "12", "--binary"}, "binary=true&ecosystem=debian&release=12",
 		},
 	}
 	for name, tt := range tests {
@@ -374,7 +383,7 @@ func TestErrors(t *testing.T) {
 			assert.Equal(t, tt.wantKind, classified.Kind)
 			assert.Equal(t, tt.status, classified.HTTPStatus)
 			if tt.wantHint {
-				assert.Equal(t, i18n.C.PackagesHintRoleRequired, classified.Hint)
+				assert.Equal(t, i18n.C.PackageIntelHintRoleRequired, classified.Hint)
 			} else {
 				assert.Empty(t, classified.Hint)
 			}
@@ -392,7 +401,7 @@ func TestErrors(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"error":true,"errors":["role required"],"code":"role_required"}`)
 		}, "CVE-2021-44228", "--all")
 		require.Error(t, err)
-		assert.Equal(t, i18n.C.PackagesHintRoleRequired, errs.Classify(err).Hint)
+		assert.Equal(t, i18n.C.PackageIntelHintRoleRequired, errs.Classify(err).Hint)
 	})
 }
 

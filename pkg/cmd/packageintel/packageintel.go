@@ -1,17 +1,16 @@
-// Package packages holds the commands that look packages up by
-// vulnerability, on the Package Intelligence API (/package-intel/v1).
+// Package packageintel holds the package-intel commands, on the Package
+// Intelligence API (/package-intel/v1).
 //
-// The command names read as a sentence: `packages affected-by <CVE>` lists
-// the packages a CVE affects. The API calls this lookup "reverse"; that word
-// stays in the SDK and the API, where it names a direction of an index, and
-// out of the CLI, where it tells a reader nothing.
-package packages
+// The commands mirror the API's routes: `package-intel vulnerabilities
+// packages <id>` is GET /package-intel/v1/vulnerabilities/{id}/packages.
+package packageintel
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/MakeNowJust/heredoc/v2"
@@ -24,16 +23,26 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
+// Command returns the package-intel command group.
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "packages <command>",
-		Aliases: []string{"pkgs"},
-		Short:   i18n.C.PackagesShort,
+		Use:   "package-intel <command>",
+		Short: i18n.C.PackageIntelShort,
 		// Hidden from help until the Package Intelligence docs ship. It still
 		// runs, and `vulncheck commands` lists it with hidden: true.
 		Hidden: true,
 	}
-	cmd.AddCommand(AffectedBy())
+	cmd.AddCommand(vulnerabilities())
+	return cmd
+}
+
+// vulnerabilities is the group for the /vulnerabilities routes.
+func vulnerabilities() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "vulnerabilities <command>",
+		Short: i18n.C.PackageIntelVulnerabilitiesShort,
+	}
+	cmd.AddCommand(vulnerabilityPackages(connect))
 	return cmd
 }
 
@@ -46,11 +55,11 @@ func connect(ctx context.Context) *sdk.Client {
 	return session.ConnectWithContext(ctx, config.Token())
 }
 
-type affectedByOptions struct {
+type vulnerabilityPackagesOptions struct {
 	ecosystems []string
 	status     string
 	release    string
-	perBinary  bool
+	binary     bool
 	limit      int
 	cursor     string
 	all        bool
@@ -59,12 +68,12 @@ type affectedByOptions struct {
 	entitlements []string
 }
 
-func (o *affectedByOptions) params() sdk.ReverseParams {
+func (o *vulnerabilityPackagesOptions) params() sdk.ReverseParams {
 	return sdk.ReverseParams{
 		Ecosystems: trimmed(o.ecosystems),
 		Status:     o.status,
 		Release:    o.release,
-		PerBinary:  o.perBinary,
+		PerBinary:  o.binary,
 		Limit:      o.limit,
 		Cursor:     o.cursor,
 
@@ -83,38 +92,41 @@ func trimmed(values []string) []string {
 	return out
 }
 
+// cveID is a CVE id as the API's cve parameters take it.
+var cveID = regexp.MustCompile(`(?i)^CVE-\d{4}-\d{4,}$`)
+
 // maxLimit is the API's largest page.
 const maxLimit = 1000
 
 // validate refuses what the API would refuse, before a request.
-func (o *affectedByOptions) validate() error {
+func (o *vulnerabilityPackagesOptions) validate() error {
 	if o.limit < 0 || o.limit > maxLimit {
 		return errs.Validation("--limit must be 1 to %d, got %d", maxLimit, o.limit)
 	}
 	return nil
 }
 
-// AffectedBy lists the packages a CVE affects.
-func AffectedBy() *cobra.Command { return affectedBy(connect) }
-
-func affectedBy(connect connector) *cobra.Command {
-	opts := &affectedByOptions{}
+// vulnerabilityPackages lists the packages a CVE affects.
+func vulnerabilityPackages(connect connector) *cobra.Command {
+	opts := &vulnerabilityPackagesOptions{}
 
 	cmd := &cobra.Command{
-		Use:     "affected-by <CVE>",
-		Aliases: []string{"affected"},
-		Short:   i18n.C.PackagesAffectedByShort,
-		Long:    i18n.C.PackagesAffectedByLong,
+		Use:   "packages <CVE>",
+		Short: i18n.C.PackageIntelVulnerabilityPackagesShort,
+		Long:  i18n.C.PackageIntelVulnerabilityPackagesLong,
 		Example: heredoc.Doc(`
-			$ vulncheck packages affected-by CVE-2021-44228
-			$ vulncheck pkgs affected-by CVE-2021-44228 --ecosystem maven --all
-			$ vulncheck pkgs affected-by CVE-2023-0286 --ecosystem debian --release 12 --per-binary
-			$ vulncheck pkgs affected-by CVE-2021-44228 --status all --full
+			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228
+			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228 --ecosystem maven --all
+			$ vulncheck package-intel vulnerabilities packages CVE-2023-0286 --ecosystem debian --release 12 --binary
+			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228 --status all --full
 		`),
 		// One CVE per call. cobra's default would accept a second one and drop it.
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return errs.Validation("expected one CVE id, got %d\n\nUsage:\n  %s", len(args), cmd.UseLine())
+			}
+			if !cveID.MatchString(args[0]) {
+				return errs.Validation("expected a CVE id such as CVE-2021-44228, got %q", args[0])
 			}
 			return nil
 		},
@@ -133,9 +145,9 @@ func affectedBy(connect connector) *cobra.Command {
 			reportCoverage(r, response.Meta.Coverage)
 
 			if !opts.all {
-				r.Info(i18n.C.PackagesFound, len(response.GetData()))
+				r.Info(i18n.C.PackageIntelFound, len(response.GetData()))
 				if next := response.Next(); next != "" {
-					r.Info(i18n.C.PackagesNextCursor, next)
+					r.Info(i18n.C.PackageIntelNextCursor, next)
 				}
 				if opts.full {
 					return emitEnvelope(r, response, response.GetData())
@@ -147,9 +159,9 @@ func affectedBy(connect connector) *cobra.Command {
 			if err != nil {
 				return withHint(err)
 			}
-			r.Info(i18n.C.PackagesFoundAll, len(combined), pages)
+			r.Info(i18n.C.PackageIntelFoundAll, len(combined), pages)
 			if next := last.Next(); next != "" {
-				r.Warn(i18n.C.PackagesWalkStopped, next)
+				r.Warn(i18n.C.PackageIntelWalkStopped, next)
 			}
 
 			if opts.full {
@@ -161,15 +173,15 @@ func affectedBy(connect connector) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringSliceVar(&opts.ecosystems, "ecosystem", nil, i18n.C.PackagesFlagEcosystem)
-	cmd.Flags().StringVar(&opts.status, "status", "", i18n.C.PackagesFlagStatus)
-	cmd.Flags().StringVar(&opts.release, "release", "", i18n.C.PackagesFlagRelease)
-	cmd.Flags().BoolVar(&opts.perBinary, "per-binary", false, i18n.C.PackagesFlagPerBinary)
-	cmd.Flags().StringSliceVar(&opts.entitlements, "entitlements", nil, i18n.C.PackagesFlagEntitlements)
-	cmd.Flags().IntVar(&opts.limit, "limit", 0, i18n.C.PackagesFlagLimit)
-	cmd.Flags().StringVar(&opts.cursor, "cursor", "", i18n.C.PackagesFlagCursor)
-	cmd.Flags().BoolVar(&opts.all, "all", false, i18n.C.PackagesFlagAll)
-	cmd.Flags().BoolVarP(&opts.full, "full", "f", false, i18n.C.PackagesFlagFullResponse)
+	cmd.Flags().StringSliceVar(&opts.ecosystems, "ecosystem", nil, i18n.C.PackageIntelFlagEcosystem)
+	cmd.Flags().StringVar(&opts.status, "status", "", i18n.C.PackageIntelFlagStatus)
+	cmd.Flags().StringVar(&opts.release, "release", "", i18n.C.PackageIntelFlagRelease)
+	cmd.Flags().BoolVar(&opts.binary, "binary", false, i18n.C.PackageIntelFlagBinary)
+	cmd.Flags().StringSliceVar(&opts.entitlements, "entitlements", nil, i18n.C.PackageIntelFlagEntitlements)
+	cmd.Flags().IntVar(&opts.limit, "limit", 0, i18n.C.PackageIntelFlagLimit)
+	cmd.Flags().StringVar(&opts.cursor, "cursor", "", i18n.C.PackageIntelFlagCursor)
+	cmd.Flags().BoolVar(&opts.all, "all", false, i18n.C.PackageIntelFlagAll)
+	cmd.Flags().BoolVarP(&opts.full, "full", "f", false, i18n.C.PackageIntelFlagFullResponse)
 	// --all drives cursor pagination itself.
 	cmd.MarkFlagsMutuallyExclusive("all", "cursor")
 
@@ -229,9 +241,9 @@ func reportCoverage(r *output.Renderer, coverage []sdk.ReverseCoverage) {
 			notCovered = append(notCovered, c.Ecosystem)
 		}
 	}
-	r.Info(i18n.C.PackagesCoverage, len(coverage)-len(notCovered), len(coverage))
+	r.Info(i18n.C.PackageIntelCoverage, len(coverage)-len(notCovered), len(coverage))
 	if len(notCovered) > 0 {
-		r.Info(i18n.C.PackagesNotCovered, strings.Join(notCovered, ", "))
+		r.Info(i18n.C.PackageIntelNotCovered, strings.Join(notCovered, ", "))
 	}
 }
 
@@ -243,7 +255,7 @@ func withHint(err error) error {
 	var reqErr sdk.ReqError
 	if errors.As(err, &reqErr) &&
 		(reqErr.Reason.Code == sdk.ErrorCodeRoleRequired || reqErr.StatusCode == http.StatusPaymentRequired) {
-		return errs.Classify(err).WithHint("%s", i18n.C.PackagesHintRoleRequired)
+		return errs.Classify(err).WithHint("%s", i18n.C.PackageIntelHintRoleRequired)
 	}
 	return err
 }
