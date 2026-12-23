@@ -108,3 +108,59 @@ func TestGetAdvisoryBackupEscapesTheFeedAsAPathSegment(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "/v4/backup/a%20b", path)
 }
+
+// Raw keeps the body as sent, so a caller can pass the regional URLs
+// through, while the struct still marshals without them.
+func TestGetAdvisoryBackupKeepsTheRawBody(t *testing.T) {
+	body := `{"feed":"npm-packages","available":true,"url":"https://serve.vulncheck.com/latest/npm-1.zip?sig=x","url_eu-west-2":"https://euw2/npm-1.zip","sha256":"ab"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, body)
+	}))
+	defer srv.Close()
+
+	backup, err := Connect(srv.URL, "tok").GetAdvisoryBackup("npm-packages")
+	assert.NoError(t, err)
+	assert.JSONEq(t, body, string(backup.Raw))
+
+	encoded, err := json.Marshal(backup)
+	assert.NoError(t, err)
+	assert.NotContains(t, string(encoded), "url_eu-west-2")
+}
+
+// A body that does not decode must not read as an empty backup.
+func TestGetAdvisoryBackupRefusesABodyThatDoesNotDecode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `<html>`)
+	}))
+	defer srv.Close()
+
+	_, err := Connect(srv.URL, "tok").GetAdvisoryBackup("ghsa")
+	assert.ErrorContains(t, err, "decoding /v4/backup/ghsa response")
+}
+
+// A refusal is ErrorUnauthorized for a 401 and a ReqError with the status
+// and decoded body otherwise, as every Request caller gets it.
+func TestGetAdvisoryBackupReportsTheStatus(t *testing.T) {
+	for status, body := range map[int]string{
+		http.StatusUnauthorized:    `{"error":true,"errors":["unauthorized"]}`,
+		http.StatusPaymentRequired: `{"error":true,"errors":["Package Intelligence required"]}`,
+		http.StatusNotFound:        `{"error":true,"errors":["not found"]}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = fmt.Fprint(w, body)
+		}))
+
+		_, err := Connect(srv.URL, "tok").GetAdvisoryBackup("npm-packages")
+		srv.Close()
+		if status == http.StatusUnauthorized {
+			assert.ErrorIs(t, err, ErrorUnauthorized)
+			continue
+		}
+		var reqErr ReqError
+		if assert.ErrorAs(t, err, &reqErr, status) {
+			assert.Equal(t, status, reqErr.StatusCode)
+			assert.Len(t, reqErr.Reason.Errors, 1)
+		}
+	}
+}

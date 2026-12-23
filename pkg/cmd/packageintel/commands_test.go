@@ -21,7 +21,9 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vulncheck-oss/cli/internal/errs"
 	"github.com/vulncheck-oss/cli/internal/output"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/sdk"
 )
 
@@ -149,7 +151,7 @@ func TestEcosystemsHelpNamesEachRoute(t *testing.T) {
 		"list":     "GET /v4/package/ecosystem",
 		"get":      "GET /v4/package/ecosystem/{eco}",
 		"packages": "GET /v4/package/list",
-		"backup":   "GET /package-intel/v1/ecosystems/{eco}/backup",
+		"backup":   "GET /v4/backup/{eco}-packages",
 	} {
 		cmd, _, err := root().Find([]string{"ecosystems", sub})
 		require.NoError(t, err, sub)
@@ -314,57 +316,154 @@ func fakeDownload(contents map[string]string) downloader {
 	}
 }
 
-func backupBody(parts ...string) string {
-	return fmt.Sprintf(`{"_meta":{"timestamp":"t"},"data":{"ecosystem":"npm","generated_at":"2026-12-17T00:00:00Z","parts":[%s]}}`,
-		strings.Join(parts, ","))
+// backupAPI answers the catalog lookup of an ecosystem with id, and
+// GET /v4/backup/{id}-packages with status and body.
+func backupAPI(t *testing.T, id string, status int, body string) *fakeAPI {
+	t.Helper()
+	return newFakeAPI(t, func(r request) (int, string) {
+		if strings.HasPrefix(r.path, "/v4/package/ecosystem/") {
+			return http.StatusOK, fmt.Sprintf(`{"_meta":{"timestamp":"t"},"data":{"id":%q,"kind":"os"}}`, id)
+		}
+		return status, body
+	})
 }
 
-func part(name, filename, url, sha string) string {
-	return fmt.Sprintf(`{"name":%q,"filename":%q,"url":%q,"url_expires":"x","sha256":%q,"date_added":"x"}`, name, filename, url, sha)
+// backupBody is a /v4/backup/{feed} answer, the regional URLs included.
+func backupBody(feed, url, sha string) string {
+	return fmt.Sprintf(`{"feed":%q,"available":true,"url":%q,"url_us-east-1":"https://use1/x.zip","url_eu-west-2":"https://euw2/x.zip",`+
+		`"url_ap-southeast-2":"https://apse2/x.zip","url_expires":"2026-12-01T22:11:53Z","url_ttl_minutes":15,"sha256":%q}`, feed, url, sha)
+}
+
+// signedURL is a signed backup URL: the file name is its path's last
+// segment, never its query string.
+const signedURL = "https://serve.vulncheck.com/latest/redhat-1796067326068993251.zip?Expires=1&Signature=a%2Fb.zip&x-vc-req-id=r"
+
+// noDownload fails the test if the command downloads.
+func noDownload(t *testing.T) downloader {
+	return func(context.Context, *output.Renderer, string, string) error {
+		t.Error("downloaded")
+		return nil
+	}
 }
 
 func TestEcosystemsBackup(t *testing.T) {
 	t.Parallel()
 
-	t.Run("downloads every part into --dir and checks each", func(t *testing.T) {
+	t.Run("an alias resolves to the catalog id, and one file downloads into --dir", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		api := newFakeAPI(t, answer(backupBody(
-			part("records", "npm-records.jsonl.gz", "https://x/1", sum("one")),
-			part("index", "nested/../npm-index.sqlite", "https://x/2", sum("two")),
-		)))
-		cmd := ecosystemsBackup(api.connect, fakeDownload(map[string]string{"https://x/1": "one", "https://x/2": "two"}))
-		stdout, _, err := execute(t, cmd, output.ModeJSON, "npm", "--dir", dir)
+		api := backupAPI(t, "redhat", http.StatusOK, backupBody("redhat-packages", signedURL, sum("zip")))
+		cmd := ecosystemsBackup(api.connect, fakeDownload(map[string]string{signedURL: "zip"}))
+		stdout, _, err := execute(t, cmd, output.ModeJSON, "rhel", "--dir", dir)
 		require.NoError(t, err)
-		// The backup stays on its v1 route until /v4/backup/{eco}-packages.
-		assert.Equal(t, "/package-intel/v1/ecosystems/npm/backup", api.requests()[0].path)
+		// The backup service takes no alias: rhel-packages would be a 404.
+		assert.Equal(t, []request{
+			{path: "/v4/package/ecosystem/rhel"},
+			{path: "/v4/backup/redhat-packages"},
+		}, api.requests())
 
-		for file, content := range map[string]string{"npm-records.jsonl.gz": "one", "npm-index.sqlite": "two"} {
-			got, err := os.ReadFile(filepath.Join(dir, file))
-			require.NoError(t, err, file)
-			assert.Equal(t, content, string(got))
-		}
-		var summary struct {
-			Complete bool
-			Checked  bool
-			Files    []struct{ File string }
-		}
-		require.NoError(t, json.Unmarshal([]byte(stdout), &summary))
-		assert.True(t, summary.Complete)
-		assert.True(t, summary.Checked)
-		require.Len(t, summary.Files, 2)
-		assert.Equal(t, filepath.Join(dir, "npm-index.sqlite"), summary.Files[1].File, "only the file name the API sent is kept")
+		file := filepath.Join(dir, "redhat-1796067326068993251.zip")
+		got, err := os.ReadFile(file)
+		require.NoError(t, err)
+		assert.Equal(t, "zip", string(got))
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		assert.Len(t, entries, 1, "no temporary file is left")
+
+		want, err := json.Marshal(map[string]any{
+			"ecosystem": "redhat",
+			"feed":      "redhat-packages",
+			"file":      file,
+			"sha256":    sum("zip"),
+			"checked":   true,
+		})
+		require.NoError(t, err)
+		assert.JSONEq(t, string(want), stdout)
 	})
 
-	t.Run("a part whose sha256 differs fails the command and keeps the file already there", func(t *testing.T) {
+	t.Run("--urls prints the backup response as sent, without downloading", func(t *testing.T) {
+		t.Parallel()
+		body := backupBody("npm-packages", signedURL, sum("zip"))
+		api := backupAPI(t, "npm", http.StatusOK, body)
+		stdout, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "npm", "--urls")
+		require.NoError(t, err)
+		assert.JSONEq(t, body, stdout)
+		assert.Contains(t, stdout, "url_eu-west-2", "the fields the SDK does not model are kept")
+	})
+
+	t.Run("available:false is a not-found, with or without --urls", func(t *testing.T) {
+		t.Parallel()
+		for _, args := range [][]string{{"npm", "--dir", t.TempDir()}, {"npm", "--urls"}} {
+			api := backupAPI(t, "npm", http.StatusOK, `{"feed":"npm-packages","available":false}`)
+			stdout, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, args...)
+			require.Error(t, err, args)
+			assert.Empty(t, stdout, args)
+			classified := errs.Classify(err)
+			assert.Equal(t, errs.KindNotFound, classified.Kind, args)
+			assert.Contains(t, classified.Message, "npm has no published backup yet", args)
+		}
+	})
+
+	t.Run("a 404 from the backup service is a not-found that points to ecosystems list", func(t *testing.T) {
+		t.Parallel()
+		api := backupAPI(t, "go", http.StatusNotFound, `{"error":true,"errors":["feed not found"]}`)
+		_, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "go", "--dir", t.TempDir())
+		require.Error(t, err)
+		classified := errs.Classify(err)
+		assert.Equal(t, errs.KindNotFound, classified.Kind)
+		assert.Equal(t, http.StatusNotFound, classified.HTTPStatus)
+		assert.Contains(t, classified.Message, "go-packages")
+		assert.Equal(t, i18n.C.PackageIntelBackupListHint, classified.Hint)
+	})
+
+	t.Run("a 402 from the backup service, with no code, gets the role hint", func(t *testing.T) {
+		t.Parallel()
+		api := backupAPI(t, "npm", http.StatusPaymentRequired, `{"error":true,"errors":["payment required"]}`)
+		_, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "npm", "--urls")
+		require.Error(t, err)
+		classified := errs.Classify(err)
+		assert.Equal(t, http.StatusPaymentRequired, classified.HTTPStatus)
+		assert.Equal(t, i18n.C.PackageIntelHintRoleRequired, classified.Hint)
+		assert.Contains(t, classified.Hint, "subscription or trial")
+	})
+
+	t.Run("a 401 from the backup service is an invalid token", func(t *testing.T) {
+		t.Parallel()
+		api := backupAPI(t, "npm", http.StatusUnauthorized, `{"error":true,"errors":["unauthorized"]}`)
+		_, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "npm", "--urls")
+		require.Error(t, err)
+		assert.Equal(t, errs.KindAuthInvalid, errs.Classify(err).Kind)
+	})
+
+	t.Run("a failed lookup is its own error and asks for no backup", func(t *testing.T) {
+		t.Parallel()
+		for status, body := range map[int]string{
+			http.StatusNotFound:        `{"error":true,"errors":["no ecosystem nope"],"code":"not_found"}`,
+			http.StatusPaymentRequired: `{"error":true,"errors":["role required"],"code":"role_required"}`,
+		} {
+			want := map[int]errs.Kind{http.StatusNotFound: errs.KindNotFound, http.StatusPaymentRequired: errs.KindAuthInvalid}[status]
+			api := newFakeAPI(t, func(request) (int, string) { return status, body })
+			_, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "nope", "--urls")
+			require.Error(t, err, status)
+			classified := errs.Classify(err)
+			assert.Equal(t, want, classified.Kind, status)
+			if status == http.StatusPaymentRequired {
+				assert.Equal(t, i18n.C.PackageIntelHintRoleRequired, classified.Hint)
+			}
+			assert.Equal(t, []request{{path: "/v4/package/ecosystem/nope"}}, api.requests(), status)
+		}
+	})
+
+	t.Run("a sha256 mismatch fails the command and keeps the file already there", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "npm.gz"), []byte("earlier"), 0o600))
-		api := newFakeAPI(t, answer(backupBody(part("records", "npm.gz", "https://x/1", sum("expected")))))
-		cmd := ecosystemsBackup(api.connect, fakeDownload(map[string]string{"https://x/1": "tampered"}))
-		_, _, err := execute(t, cmd, output.ModeJSON, "npm", "--dir", dir)
+		target := filepath.Join(dir, "redhat-1796067326068993251.zip")
+		require.NoError(t, os.WriteFile(target, []byte("earlier"), 0o600))
+		api := backupAPI(t, "redhat", http.StatusOK, backupBody("redhat-packages", signedURL, sum("expected")))
+		cmd := ecosystemsBackup(api.connect, fakeDownload(map[string]string{signedURL: "tampered"}))
+		_, _, err := execute(t, cmd, output.ModeJSON, "redhat", "--dir", dir)
 		require.ErrorContains(t, err, "is unchanged")
-		got, err := os.ReadFile(filepath.Join(dir, "npm.gz"))
+		got, err := os.ReadFile(target)
 		require.NoError(t, err)
 		assert.Equal(t, "earlier", string(got))
 		entries, err := os.ReadDir(dir)
@@ -372,78 +471,60 @@ func TestEcosystemsBackup(t *testing.T) {
 		assert.Len(t, entries, 1, "no temporary file is left")
 	})
 
-	t.Run("a backup with no parts fails", func(t *testing.T) {
-		t.Parallel()
-		api := newFakeAPI(t, answer(backupBody()))
-		_, _, err := execute(t, ecosystemsBackup(api.connect, fakeDownload(nil)), output.ModeJSON, "npm", "--dir", t.TempDir())
-		require.ErrorContains(t, err, "no parts")
-	})
-
-	t.Run("two parts whose names differ in case alone fail before any download", func(t *testing.T) {
-		t.Parallel()
-		api := newFakeAPI(t, answer(backupBody(
-			part("a", "Data.gz", "https://x/1", sum("one")),
-			part("b", "data.gz", "https://x/2", sum("two")),
-		)))
-		cmd := ecosystemsBackup(api.connect, func(context.Context, *output.Renderer, string, string) error {
-			t.Error("downloaded a colliding part")
-			return nil
-		})
-		_, _, err := execute(t, cmd, output.ModeJSON, "npm", "--dir", t.TempDir())
-		require.ErrorContains(t, err, "two backup parts named")
-	})
-
-	t.Run("two parts with one file name fail before any download", func(t *testing.T) {
-		t.Parallel()
-		api := newFakeAPI(t, answer(backupBody(
-			part("a", "a/data.gz", "https://x/1", sum("one")),
-			part("b", "b/data.gz", "https://x/2", sum("two")),
-		)))
-		cmd := ecosystemsBackup(api.connect, func(context.Context, *output.Renderer, string, string) error {
-			t.Error("downloaded a colliding part")
-			return nil
-		})
-		_, _, err := execute(t, cmd, output.ModeJSON, "npm", "--dir", t.TempDir())
-		require.ErrorContains(t, err, "two backup parts named data.gz")
-	})
-
 	t.Run("a link at the target is replaced, not written through", func(t *testing.T) {
 		t.Parallel()
 		dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "outside")
 		require.NoError(t, os.WriteFile(outside, []byte("keep"), 0o600))
-		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "npm.gz")))
-		api := newFakeAPI(t, answer(backupBody(part("records", "npm.gz", "https://x/1", sum("one")))))
-		_, _, err := execute(t, ecosystemsBackup(api.connect, fakeDownload(map[string]string{"https://x/1": "one"})), output.ModeJSON, "npm", "--dir", dir)
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "npm.zip")))
+		url := "https://x/npm.zip"
+		api := backupAPI(t, "npm", http.StatusOK, backupBody("npm-packages", url, sum("zip")))
+		_, _, err := execute(t, ecosystemsBackup(api.connect, fakeDownload(map[string]string{url: "zip"})), output.ModeJSON, "npm", "--dir", dir)
 		require.NoError(t, err)
 		got, err := os.ReadFile(outside)
 		require.NoError(t, err)
 		assert.Equal(t, "keep", string(got))
-		info, err := os.Lstat(filepath.Join(dir, "npm.gz"))
+		info, err := os.Lstat(filepath.Join(dir, "npm.zip"))
 		require.NoError(t, err)
 		assert.True(t, info.Mode().IsRegular())
 	})
 
-	t.Run("text mode keeps stdout empty and says when a part was not checked", func(t *testing.T) {
+	t.Run("text mode keeps stdout empty and says when the file was not checked", func(t *testing.T) {
 		t.Parallel()
-		api := newFakeAPI(t, answer(backupBody(part("records", "npm.gz", "https://x/1", ""))))
-		stdout, stderr, err := execute(t, ecosystemsBackup(api.connect, fakeDownload(map[string]string{"https://x/1": "one"})), output.ModeText, "npm", "--dir", t.TempDir())
+		url := "https://x/npm.zip"
+		api := backupAPI(t, "npm", http.StatusOK, backupBody("npm-packages", url, ""))
+		stdout, stderr, err := execute(t, ecosystemsBackup(api.connect, fakeDownload(map[string]string{url: "zip"})), output.ModeText, "npm", "--dir", t.TempDir())
 		require.NoError(t, err)
 		assert.Empty(t, stdout)
 		assert.Contains(t, stderr, "was not checked")
 		assert.NotContains(t, stderr, "Downloaded and checked")
 	})
 
-	t.Run("--urls prints the backup without downloading", func(t *testing.T) {
+	t.Run("an id from the API that is not one path segment fails", func(t *testing.T) {
 		t.Parallel()
-		api := newFakeAPI(t, answer(backupBody(part("records", "npm.gz", "https://x/1", sum("one")))))
-		cmd := ecosystemsBackup(api.connect, func(context.Context, *output.Renderer, string, string) error {
-			t.Error("downloaded with --urls")
-			return nil
-		})
-		stdout, _, err := execute(t, cmd, output.ModeJSON, "npm", "--urls")
-		require.NoError(t, err)
-		assert.Contains(t, stdout, `"url": "https://x/1"`)
+		api := backupAPI(t, "../etc", http.StatusOK, backupBody("x", signedURL, ""))
+		_, _, err := execute(t, ecosystemsBackup(api.connect, noDownload(t)), output.ModeJSON, "npm", "--urls")
+		require.ErrorContains(t, err, `"../etc"`)
+		assert.Len(t, api.requests(), 1, "no backup is asked for")
 	})
+}
+
+func TestBackupFileName(t *testing.T) {
+	t.Parallel()
+
+	for signed, want := range map[string]string{
+		signedURL:                          "redhat-1796067326068993251.zip",
+		"https://x/a/b/npm-1.zip":          "npm-1.zip",
+		"https://x/":                       "npm-packages.zip",
+		"https://x":                        "npm-packages.zip",
+		"https://x/?file=evil.zip":         "npm-packages.zip",
+		"https://x/..":                     "npm-packages.zip",
+		"https://x/a%2F..%2F..%2Fevil.zip": "evil.zip",
+		`https://x/..%5Cevil.zip`:          "npm-packages.zip",
+		"https://x/.hidden.zip":            "npm-packages.zip",
+		"://not a url":                     "npm-packages.zip",
+	} {
+		assert.Equal(t, want, backupFileName(signed, "npm-packages"), signed)
+	}
 }
 
 const lodash = `{"purl":"pkg:npm/lodash@4.17.20","ecosystem":"npm","kind":"language","name":"lodash","namespace":"","version":"4.17.20",` +
@@ -850,17 +931,4 @@ func TestWalkPagesStopsOnACycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"start", "a", "b"}, pages)
 	assert.Equal(t, 2, fetched)
-}
-
-func TestPartFile(t *testing.T) {
-	t.Parallel()
-
-	got, err := partFile("dir", "../../etc/passwd")
-	require.NoError(t, err)
-	assert.Equal(t, filepath.Join("dir", "passwd"), got)
-
-	for _, bad := range []string{"", ".", ".."} {
-		_, err := partFile("dir", bad)
-		assert.Error(t, err, bad)
-	}
 }

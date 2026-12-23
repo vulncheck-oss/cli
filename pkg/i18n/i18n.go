@@ -133,10 +133,12 @@ type Copy struct {
 	PackageIntelBatchSkipped      string
 	PackageIntelBatchUndetermined string
 	PackageIntelBackupDownloaded  string
+	PackageIntelBackupUnavailable string
+	PackageIntelBackupNotFound    string
+	PackageIntelBackupListHint    string
 	PackageIntelReputation        string
 	PackageIntelBatchMatched      string
 	PackageIntelBatchUnmatched    string
-	PackageIntelBackupInfo        string
 	PackageIntelBackupFile        string
 	PackageIntelBackupNoSHA256    string
 	PackageIntelBackupComplete    string
@@ -388,23 +390,27 @@ var En = Copy{
 	PackageIntelFlagCursor:       "Continue from a next_cursor value",
 	PackageIntelFlagAll:          "Auto-paginate via next_cursor and emit a single combined data array",
 	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
-	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
+	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement, which comes with a Package Intelligence subscription or trial.",
 
 	PackageIntelEcosystemsShort:         "Package Intelligence by ecosystem: catalog, packages and dataset",
 	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers (GET /v4/package/ecosystem)",
 	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias (GET /v4/package/ecosystem/{eco})",
 	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages (GET /v4/package/list)",
-	PackageIntelEcosystemsBackupShort:   "Download one ecosystem's dataset",
+	PackageIntelEcosystemsBackupShort:   "Download one ecosystem's dataset (GET /v4/backup/{eco}-packages)",
 	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
-		Download one ecosystem's dataset, every part of it, into --dir.
+		Download one ecosystem's dataset, a single zip file, into --dir. The
+		file keeps the name the signed URL gives it.
 
-		Each part is checked against the sha256 the API gives for it; a part
-		that does not match fails the command and leaves any file already
-		there unchanged. --urls prints the signed download URLs instead of
-		downloading.
+		Each run requests new signed URLs, which expire after 15 minutes,
+		downloads the file and checks it against its sha256; a file that does
+		not match fails the command and leaves any file already there
+		unchanged. --urls prints the backup response, with its signed URLs,
+		instead of downloading.
 
-		GET /package-intel/v1/ecosystems/{eco}/backup. Requires the Package
-		Intelligence entitlement.
+		The ecosystem may be an id or an alias such as rhel: GET
+		/v4/package/ecosystem/{eco} resolves it to the catalog id the backup
+		is named for, then GET /v4/backup/{id}-packages returns the URLs.
+		Requires a Package Intelligence subscription or trial.
 	`),
 	PackageIntelPackagesShort:    "Package Intelligence by package (api /v4/package)",
 	PackageIntelPackagesGetShort: "Look up one package version by purl or artifact hash",
@@ -456,15 +462,17 @@ var En = Copy{
 	PackageIntelUndetermined:      "Undetermined, never clean: %s",
 	PackageIntelBatchSkipped:      "Not sent, %d purls whose type no ecosystem covers (counted unmatched): %s",
 	PackageIntelBatchUndetermined: "%s: undetermined, never clean: %s",
-	PackageIntelBackupDownloaded:  "Downloaded %d files into %s; a part without a sha256 was not checked",
+	PackageIntelBackupDownloaded:  "Downloaded %s; it was not checked",
+	PackageIntelBackupUnavailable: "%s has no published backup yet",
+	PackageIntelBackupNotFound:    "%s has no backup: GET /v4/backup/%s is not found",
+	PackageIntelBackupListHint:    "vulncheck ecosystems list shows the ecosystems; one whose features.browse is false has no backup.",
 	PackageIntelUndecided:         "Not decided (match: %s): no record answers for this version, so an empty result does not mean it is clean",
 	PackageIntelReputation:        "%s is flagged %s by %s",
 	PackageIntelBatchMatched:      "%d of %d inputs matched",
 	PackageIntelBatchUnmatched:    "%d inputs unmatched; --full lists them in _meta.unmatched",
-	PackageIntelBackupInfo:        "%s backup: %d files, generated %s",
-	PackageIntelBackupFile:        "Downloading %s",
+	PackageIntelBackupFile:        "Downloading %s to %s",
 	PackageIntelBackupNoSHA256:    "%s: the API gave no sha256, so it was not checked",
-	PackageIntelBackupComplete:    "Downloaded and checked %d files into %s",
+	PackageIntelBackupComplete:    "Downloaded and checked %s",
 
 	PackageIntelFlagKind:          "Only this kind: language or os",
 	PackageIntelFlagName:          "Only packages with this name",
@@ -481,7 +489,7 @@ var En = Copy{
 	PackageIntelFlagFileEcosystem: "Only matches in this ecosystem",
 	PackageIntelFlagTier:          "Evidence tiers, comma-separated: fix-commit, distro-patch, version-diff, whole-release, or all (default fix-commit,distro-patch)",
 	PackageIntelFlagDir:           "Directory to download into",
-	PackageIntelFlagURLs:          "Print the signed download URLs instead of downloading",
+	PackageIntelFlagURLs:          "Print the backup response, with its signed download URLs, instead of downloading",
 
 	BackupShort: "Fetch or download a bulk archive",
 	BackupLong: heredoc.Doc(`
