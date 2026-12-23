@@ -141,7 +141,7 @@ type ReputationFlag struct {
 	Target string   `json:"target,omitempty"`
 }
 
-// LookupMeta is the _meta of GET /packages.
+// LookupMeta is the _meta of GET /v4/package.
 type LookupMeta struct {
 	Timestamp      string `json:"timestamp"`
 	TotalDocuments int    `json:"total_documents"`
@@ -170,11 +170,11 @@ type Coverage struct {
 	Covered   bool   `json:"covered"`
 }
 
-// PackageLookupResponse is GET /packages.
+// PackageLookupResponse is GET /v4/package.
 type PackageLookupResponse = Envelope[LookupMeta, []PackageVersion]
 
-// GetPackageParams are the query parameters of GET /packages. Set one of
-// PURL and Hash. A zero value is not sent.
+// GetPackageParams are the query parameters of GET /v4/package. Set one
+// of PURL and Hash. A zero value is not sent.
 type GetPackageParams struct {
 	PURL string
 	Hash string
@@ -206,12 +206,12 @@ func (p GetPackageParams) values() url.Values {
 
 // GetPackage looks up one package version by purl or artifact hash.
 //
-// GET /package-intel/v1/packages
+// GET /v4/package
 func (c *Client) GetPackage(ctx context.Context, p GetPackageParams) (*PackageLookupResponse, error) {
-	return get[LookupMeta, []PackageVersion](ctx, c, "/packages", p.values())
+	return get[LookupMeta, []PackageVersion](ctx, c, "", p.values())
 }
 
-// PackageBatchRequest is the body of POST /packages/batch. Set PURLs or
+// PackageBatchRequest is the body of POST /v4/package/batch. Set PURLs or
 // Hashes.
 type PackageBatchRequest struct {
 	PURLs     []string      `json:"purls,omitempty"`
@@ -234,7 +234,7 @@ func (r PackageBatchRequest) MarshalJSON() ([]byte, error) {
 	}{plain(r), r.Status, r.Entitlements})
 }
 
-// BatchMeta is the _meta of POST /packages/batch.
+// BatchMeta is the _meta of POST /v4/package/batch.
 type BatchMeta struct {
 	Timestamp      string `json:"timestamp"`
 	TotalDocuments int    `json:"total_documents"`
@@ -247,12 +247,12 @@ type BatchMeta struct {
 	Undetermined map[string][]string `json:"undetermined,omitempty"`
 }
 
-// PackageBatchResponse is POST /packages/batch.
+// PackageBatchResponse is POST /v4/package/batch.
 type PackageBatchResponse = Envelope[BatchMeta, []PackageVersion]
 
 // BatchPackages looks up many package versions at once.
 //
-// POST /package-intel/v1/packages/batch
+// POST /v4/package/batch
 func (c *Client) BatchPackages(ctx context.Context, req PackageBatchRequest) (*PackageBatchResponse, error) {
-	return post[BatchMeta, []PackageVersion](ctx, c, "/packages/batch", req)
+	return post[BatchMeta, []PackageVersion](ctx, c, "/batch", req)
 }

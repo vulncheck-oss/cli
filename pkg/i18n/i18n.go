@@ -87,7 +87,6 @@ type Copy struct {
 	NvdNextCursor       string
 	NvdFlagFullResponse string
 
-	PackageIntelShort                      string
 	PackageIntelVulnerabilitiesShort       string
 	PackageIntelVulnerabilityPackagesShort string
 	PackageIntelVulnerabilityPackagesLong  string
@@ -123,8 +122,6 @@ type Copy struct {
 	PackageIntelFilesGetShort           string
 	PackageIntelFilesGetLong            string
 	PackageIntelFilesBatchShort         string
-	PackageIntelStatusShort             string
-	PackageIntelOpenAPIShort            string
 
 	PackageIntelEcosystemsFound   string
 	PackageIntelVersionsFound     string
@@ -139,7 +136,6 @@ type Copy struct {
 	PackageIntelReputation        string
 	PackageIntelBatchMatched      string
 	PackageIntelBatchUnmatched    string
-	PackageIntelStatusNotOK       string
 	PackageIntelBackupInfo        string
 	PackageIntelBackupFile        string
 	PackageIntelBackupNoSHA256    string
@@ -181,6 +177,9 @@ type Copy struct {
 	BackupAdvisoryDownloadInfo  string
 	BackupAdvisoryErrorRequired string
 	BackupAdvisoryUnavailable   string
+
+	BackupAdvisoryPackageBackup     string
+	BackupAdvisoryPackageBackupHint string
 
 	CpeShort               string
 	CpeExample             string
@@ -362,8 +361,7 @@ var En = Copy{
 	NvdNextCursor:       "Next page: --cursor %s",
 	NvdFlagFullResponse: "Output the full NVD response, including totalResults and nextCursor",
 
-	PackageIntelShort:                      "Package Intelligence lookups (api /package-intel/v1)",
-	PackageIntelVulnerabilitiesShort:       "Package Intelligence by vulnerability (api /package-intel/v1/vulnerabilities)",
+	PackageIntelVulnerabilitiesShort:       "Package Intelligence by vulnerability (api /v4/package/vulnerability)",
 	PackageIntelVulnerabilityPackagesShort: "List packages affected by a CVE",
 	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		List the packages a CVE affects, across distros and language ecosystems.
@@ -372,8 +370,8 @@ var En = Copy{
 		affected_range and remediations. By default only affected and
 		under_investigation rows are listed; --status all lists every status.
 
-		GET /package-intel/v1/vulnerabilities/{id}/packages. Requires the Package
-		Intelligence entitlement.
+		GET /v4/package/vulnerability/{id}. Requires the Package Intelligence
+		entitlement.
 	`),
 	PackageIntelFound:            "%d packages",
 	PackageIntelFoundAll:         "%d packages across %d pages",
@@ -382,7 +380,7 @@ var En = Copy{
 	PackageIntelNotCovered:       "Not covered: %s",
 	PackageIntelFlagEcosystem:    "Only these ecosystems, by catalog id or alias (repeatable or comma-separated), e.g. maven,pypi,debian",
 	PackageIntelFlagStatus:       "Statuses to list, comma-separated: affected, fixed, not_affected, under_investigation, or all (default affected,under_investigation)",
-	PackageIntelFlagRelease:      "Distro release as GET /package-intel/v1/ecosystems/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
+	PackageIntelFlagRelease:      "Distro release as GET /v4/package/ecosystem/{eco} lists it, e.g. 22.04, 9, leap-15.6 (distros only; never matches a language row)",
 	PackageIntelFlagBinary:       "One row per binary package instead of per source package (distros only; language rows are unchanged)",
 	PackageIntelFlagEntitlements: "Paid channels you install from, comma-separated, e.g. ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts; their fixes count toward fixed_version",
 	PackageIntelWalkStopped:      "Stopped early: the API repeated a cursor or sent an empty page; the rest may be missing (next_cursor %s)",
@@ -392,7 +390,7 @@ var En = Copy{
 	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
 	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
 
-	PackageIntelEcosystemsShort:         "Package Intelligence catalog (api /package-intel/v1/ecosystems)",
+	PackageIntelEcosystemsShort:         "Package Intelligence catalog (api /v4/package/ecosystem)",
 	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers",
 	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias",
 	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages",
@@ -408,7 +406,7 @@ var En = Copy{
 		GET /package-intel/v1/ecosystems/{eco}/backup. Requires the Package
 		Intelligence entitlement.
 	`),
-	PackageIntelPackagesShort:    "Package Intelligence by package (api /package-intel/v1/packages)",
+	PackageIntelPackagesShort:    "Package Intelligence by package (api /v4/package)",
 	PackageIntelPackagesGetShort: "Look up one package version by purl or artifact hash",
 	PackageIntelPackagesGetLong: heredoc.Doc(`
 		Look up one package version by purl or by an artifact's checksum. An
@@ -419,8 +417,7 @@ var En = Copy{
 		warns. By default only affected and under_investigation vulnerabilities
 		are listed; --status all lists every status.
 
-		GET /package-intel/v1/packages. Requires the Package Intelligence
-		entitlement.
+		GET /v4/package. Requires the Package Intelligence entitlement.
 	`),
 	PackageIntelPackagesBatchShort: "Look up many package versions by purl or artifact hash",
 	PackageIntelPackagesBatchLong: heredoc.Doc(`
@@ -432,10 +429,10 @@ var En = Copy{
 		stderr, and --full keeps _meta.unmatched. One purl the API cannot read,
 		or one outside the covered ecosystems, fails its whole request.
 
-		POST /package-intel/v1/packages/batch. Requires the Package
-		Intelligence entitlement.
+		POST /v4/package/batch. Requires the Package Intelligence
+		entitlement.
 	`),
-	PackageIntelFilesShort:    "Package Intelligence by file (api /package-intel/v1/files)",
+	PackageIntelFilesShort:    "Package Intelligence by file (api /v4/package/file)",
 	PackageIntelFilesGetShort: "Look up vulnerable files by hash, by package or by CVE",
 	PackageIntelFilesGetLong: heredoc.Doc(`
 		Look up vulnerable files in one of three ways:
@@ -447,12 +444,9 @@ var En = Copy{
 		--cve with --hash or --purl keeps only the matches that name the CVE.
 		--cursor, --limit and --all apply to --cve alone.
 
-		GET /package-intel/v1/files. Requires the Package Intelligence
-		entitlement.
+		GET /v4/package/file. Requires the Package Intelligence entitlement.
 	`),
 	PackageIntelFilesBatchShort: "Look up many file hashes, 1,000 per request",
-	PackageIntelStatusShort:     "Show Package Intelligence's and each dataset's health",
-	PackageIntelOpenAPIShort:    "Print the Package Intelligence OpenAPI document",
 
 	PackageIntelEcosystemsFound:   "%d ecosystems",
 	PackageIntelVersionsFound:     "%d package versions",
@@ -467,7 +461,6 @@ var En = Copy{
 	PackageIntelReputation:        "%s is flagged %s by %s",
 	PackageIntelBatchMatched:      "%d of %d inputs matched",
 	PackageIntelBatchUnmatched:    "%d inputs unmatched; --full lists them in _meta.unmatched",
-	PackageIntelStatusNotOK:       "Package Intelligence is %s: %s",
 	PackageIntelBackupInfo:        "%s backup: %d files, generated %s",
 	PackageIntelBackupFile:        "Downloading %s",
 	PackageIntelBackupNoSHA256:    "%s: the API gave no sha256, so it was not checked",
@@ -515,6 +508,9 @@ var En = Copy{
 	BackupAdvisoryDownloadInfo:  "Downloading advisory feed backup of %s",
 	BackupAdvisoryErrorRequired: "feed name is required",
 	BackupAdvisoryUnavailable:   "no backup is currently available for feed '%s'",
+
+	BackupAdvisoryPackageBackup:     "'%s' is a Package Intelligence backup, not an advisory feed",
+	BackupAdvisoryPackageBackupHint: "download it with: vulncheck ecosystems backup %s",
 
 	CpeShort:               "Look up a specified cpe for any related CVEs",
 	CpeExample:             "vulncheck cpe \"%s\"",

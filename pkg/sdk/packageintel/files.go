@@ -56,7 +56,7 @@ type FileDataset struct {
 	Ecosystems  []string `json:"ecosystems"`
 }
 
-// FileLookupMeta is the _meta of GET /files.
+// FileLookupMeta is the _meta of GET /v4/package/file.
 type FileLookupMeta struct {
 	Timestamp      string       `json:"timestamp"`
 	TotalDocuments int          `json:"total_documents"`
@@ -66,12 +66,12 @@ type FileLookupMeta struct {
 	NextCursor     string       `json:"next_cursor,omitempty"`
 }
 
-// FileLookupResponse is GET /files.
+// FileLookupResponse is GET /v4/package/file.
 type FileLookupResponse = Envelope[FileLookupMeta, []FileRecord]
 
-// GetFilesParams are the query parameters of GET /files. Set Hash, PURL or
-// CVE; CVE with Hash or PURL narrows their matches. A zero value is not
-// sent.
+// GetFilesParams are the query parameters of GET /v4/package/file. Set
+// Hash, PURL or CVE; CVE with Hash or PURL narrows their matches. A zero
+// value is not sent.
 type GetFilesParams struct {
 	Hash      string
 	Algorithm HashAlgorithm
@@ -101,12 +101,12 @@ func (p GetFilesParams) values() url.Values {
 // GetFiles looks up vulnerable files by hash, by the package that ships
 // them, or by CVE.
 //
-// GET /package-intel/v1/files
+// GET /v4/package/file
 func (c *Client) GetFiles(ctx context.Context, p GetFilesParams) (*FileLookupResponse, error) {
-	return get[FileLookupMeta, []FileRecord](ctx, c, "/files", p.values())
+	return get[FileLookupMeta, []FileRecord](ctx, c, "/file", p.values())
 }
 
-// FileBatchRequest is the body of POST /files/batch.
+// FileBatchRequest is the body of POST /v4/package/file/batch.
 type FileBatchRequest struct {
 	Hashes []string `json:"hashes"`
 	// Tier is GetFilesParams'.
@@ -126,7 +126,7 @@ func (r FileBatchRequest) MarshalJSON() ([]byte, error) {
 	}{hashes, r.Tier})
 }
 
-// FileBatchMeta is the _meta of POST /files/batch.
+// FileBatchMeta is the _meta of POST /v4/package/file/batch.
 type FileBatchMeta struct {
 	Timestamp      string       `json:"timestamp"`
 	TotalDocuments int          `json:"total_documents"`
@@ -137,12 +137,12 @@ type FileBatchMeta struct {
 	Dataset        *FileDataset `json:"dataset,omitempty"`
 }
 
-// FileBatchResponse is POST /files/batch.
+// FileBatchResponse is POST /v4/package/file/batch.
 type FileBatchResponse = Envelope[FileBatchMeta, []FileRecord]
 
 // BatchFiles looks up many file hashes at once.
 //
-// POST /package-intel/v1/files/batch
+// POST /v4/package/file/batch
 func (c *Client) BatchFiles(ctx context.Context, req FileBatchRequest) (*FileBatchResponse, error) {
-	return post[FileBatchMeta, []FileRecord](ctx, c, "/files/batch", req)
+	return post[FileBatchMeta, []FileRecord](ctx, c, "/file/batch", req)
 }

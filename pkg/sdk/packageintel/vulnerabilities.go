@@ -6,7 +6,7 @@ import (
 )
 
 // ListVulnerabilityPackagesParams are the query parameters of
-// GET /vulnerabilities/{id}/packages. A zero value is not sent, so the API's
+// GET /v4/package/vulnerability/{id}. A zero value is not sent, so the API's
 // defaults apply: statuses affected and under_investigation, 100 rows per
 // page, one row per source package.
 type ListVulnerabilityPackagesParams struct {
@@ -57,7 +57,7 @@ type ReverseEntry struct {
 	InheritedFrom *string             `json:"inherited_from"`
 }
 
-// ReverseMeta is the _meta of GET /vulnerabilities/{id}/packages.
+// ReverseMeta is the _meta of GET /v4/package/vulnerability/{id}.
 type ReverseMeta struct {
 	Timestamp      string       `json:"timestamp"`
 	Query          ReverseQuery `json:"query"`
@@ -82,18 +82,17 @@ type ReverseCoverage struct {
 	SourcePackages *int   `json:"source_packages"`
 }
 
-// ReverseLookupResponse is one page of GET /vulnerabilities/{id}/packages.
+// ReverseLookupResponse is one page of GET /v4/package/vulnerability/{id}.
 type ReverseLookupResponse = Envelope[ReverseMeta, []ReverseEntry]
 
 // ListVulnerabilityPackages lists the packages a vulnerability affects,
 // across every ecosystem with a reverse index.
 //
-// GET /package-intel/v1/vulnerabilities/{id}/packages
+// GET /v4/package/vulnerability/{id}
 func (c *Client) ListVulnerabilityPackages(ctx context.Context, id string, p ListVulnerabilityPackagesParams) (*ReverseLookupResponse, error) {
 	segment, err := pathSegment("vulnerability id", id)
 	if err != nil {
 		return nil, err
 	}
-	path := "/vulnerabilities/" + segment + "/packages"
-	return get[ReverseMeta, []ReverseEntry](ctx, c, path, p.values())
+	return get[ReverseMeta, []ReverseEntry](ctx, c, "/vulnerability/"+segment, p.values())
 }

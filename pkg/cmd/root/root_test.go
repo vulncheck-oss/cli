@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vulncheck-oss/cli/pkg/cmd/packageintel"
 	"github.com/vulncheck-oss/cli/pkg/config"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
@@ -106,17 +107,44 @@ func Test_PurlCommand(t *testing.T) {
 	}
 }
 
-// The package-intel group and its commands are shown in help.
+// The Package Intelligence commands sit at the root, shown in help.
 func Test_PackageIntelVulnerabilityPackagesCommand(t *testing.T) {
 	t.Parallel()
 
-	cmd, rest, err := NewCmdRoot().Find([]string{"package-intel", "vulnerabilities", "packages"})
+	cmd, rest, err := NewCmdRoot().Find([]string{"vulnerabilities", "packages"})
 	require.NoError(t, err)
 	assert.Empty(t, rest)
 	assert.Equal(t, "packages", cmd.Name())
 	assert.Equal(t, i18n.C.PackageIntelVulnerabilityPackagesShort, cmd.Short)
 	assert.False(t, cmd.Hidden)
-	assert.False(t, cmd.Parent().Parent().Hidden)
+	assert.False(t, cmd.Parent().Hidden)
+	assert.False(t, cmd.Parent().Parent().HasParent(), "vulnerabilities is a root command")
+}
+
+// The Package Intelligence commands are in their own help group, and the
+// package-intel group they replace is gone.
+func Test_PackageIntelHelpGroup(t *testing.T) {
+	t.Parallel()
+
+	root := NewCmdRoot()
+	require.True(t, root.ContainsGroup(packageintel.GroupID))
+
+	var grouped []string
+	for _, cmd := range root.Commands() {
+		if cmd.GroupID == packageintel.GroupID {
+			grouped = append(grouped, cmd.Name())
+		}
+		assert.NotEqual(t, "package-intel", cmd.Name())
+	}
+	assert.ElementsMatch(t, []string{"ecosystems", "packages", "files", "vulnerabilities"}, grouped)
+
+	_, _, err := root.Find([]string{"package-intel"})
+	require.Error(t, err)
+
+	var help bytes.Buffer
+	root.SetOut(&help)
+	require.NoError(t, root.Help())
+	assert.Contains(t, help.String(), "Package Intelligence Commands\n  ecosystems")
 }
 
 func setRootActual(args ...string) (*bytes.Buffer, *cobra.Command) {
