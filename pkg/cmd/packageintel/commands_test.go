@@ -139,6 +139,28 @@ func TestEveryRouteHasACommand(t *testing.T) {
 	}
 }
 
+// The ecosystems subcommands call different routes, so each one's help
+// names its own: the group's cannot, and a user reproducing one with curl
+// must not guess /v4/package/ecosystem/{eco}/packages, which v4 answers 404.
+func TestEcosystemsHelpNamesEachRoute(t *testing.T) {
+	t.Parallel()
+
+	for sub, route := range map[string]string{
+		"list":     "GET /v4/package/ecosystem",
+		"get":      "GET /v4/package/ecosystem/{eco}",
+		"packages": "GET /v4/package/list",
+		"backup":   "GET /package-intel/v1/ecosystems/{eco}/backup",
+	} {
+		cmd, _, err := root().Find([]string{"ecosystems", sub})
+		require.NoError(t, err, sub)
+		assert.Contains(t, cmd.Short+"\n"+cmd.Long, route, sub)
+	}
+
+	group, _, err := root().Find([]string{"ecosystems"})
+	require.NoError(t, err)
+	assert.NotContains(t, group.Short, "/v4/package/ecosystem")
+}
+
 func TestEcosystemsList(t *testing.T) {
 	t.Parallel()
 

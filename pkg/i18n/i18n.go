@@ -390,10 +390,10 @@ var En = Copy{
 	PackageIntelFlagFullResponse: "Output the full response envelope, including _meta.coverage and next_cursor",
 	PackageIntelHintRoleRequired: "your token lacks the Package Intelligence entitlement.",
 
-	PackageIntelEcosystemsShort:         "Package Intelligence catalog (api /v4/package/ecosystem)",
-	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers",
-	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias",
-	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages",
+	PackageIntelEcosystemsShort:         "Package Intelligence by ecosystem: catalog, packages and dataset",
+	PackageIntelEcosystemsListShort:     "List the ecosystems Package Intelligence covers (GET /v4/package/ecosystem)",
+	PackageIntelEcosystemsGetShort:      "Show one ecosystem by id or alias (GET /v4/package/ecosystem/{eco})",
+	PackageIntelEcosystemsPackagesShort: "Page through one ecosystem's stored packages (GET /v4/package/list)",
 	PackageIntelEcosystemsBackupShort:   "Download one ecosystem's dataset",
 	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
 		Download one ecosystem's dataset, every part of it, into --dir.
