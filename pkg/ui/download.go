@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"io"
 	"log"
 	"net/http"
@@ -114,9 +115,9 @@ func DownloadHeadless(ctx context.Context, url, filename string, progressOut io.
 		}
 		if progressOut != nil && time.Since(lastReport) > 500*time.Millisecond {
 			if total > 0 {
-				_, _ = fmt.Fprintf(progressOut, "downloading %s: %d/%d bytes\n", filepath.Base(filename), written, total)
+				_, _ = fmt.Fprintf(progressOut, i18n.C.DownloadProgressOf, filepath.Base(filename), written, total)
 			} else {
-				_, _ = fmt.Fprintf(progressOut, "downloading %s: %d bytes\n", filepath.Base(filename), written)
+				_, _ = fmt.Fprintf(progressOut, i18n.C.DownloadProgress, filepath.Base(filename), written)
 			}
 			lastReport = time.Now()
 		}

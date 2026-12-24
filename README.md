@@ -79,6 +79,41 @@ Either environment variable wins over the saved config file. Because of that,
 report success having changed nothing that takes effect. Run `vulncheck auth
 status` to see which source, and which variable, the active token came from.
 
+### Language
+
+The CLI speaks the same languages as [docs.vulncheck.com](https://docs.vulncheck.com):
+English, Deutsch, Español, Français, Italiano, 日本語, 한국어, Português (Brasil) and
+繁體中文. It follows your system language: `LC_ALL`, `LC_MESSAGES` or `LANG` (and the GNU
+`LANGUAGE` list) on macOS and Linux, the Windows display language on Windows. Anything else,
+including Simplified Chinese and the `C` / `POSIX` locale, gets English.
+
+Set `VULNCHECK_LANG` to choose explicitly. It takes precedence over the system language:
+
+```sh
+VULNCHECK_LANG=ja-jp vulncheck --help   # also accepts ja, ja_JP.UTF-8, pt-BR, zh-Hant, ...
+VULNCHECK_LANG=en-us vulncheck scan .   # English, whatever the system language
+```
+
+To try a language for a whole shell session, export it, then unset it to go back to the
+system language (or set `en-us` to force English):
+
+```sh
+export VULNCHECK_LANG=ja
+vulncheck --help
+vulncheck offline ipintel 5d            # an error, with its hint and usage, in Japanese
+unset VULNCHECK_LANG
+```
+
+What is translated: help text (headings such as `Usage:` and `Flags:`, command and flag
+descriptions, and the built-in `help` and `completion` commands), status and progress
+output, interactive prompts, table headers, and error messages and hints.
+
+What stays English, so that what you type and what scripts parse never changes: command
+and flag names, placeholders such as `[flags]`, accepted values such as `3d` or
+`including`, environment variable names, JSON keys, error `code`s, exit codes and API
+values. A few messages also stay English: flag-parsing errors from the command-line
+parser (`unknown flag: --foo`), low-level errors wrapped from the network, cache and
+database layers, and the per-item errors inside batch `--json` results.
 
 ## Agentic / scripted usage
 
@@ -100,6 +135,7 @@ The CLI is designed to be safe to drive from scripts and AI agents. This section
 | `VULNCHECK_API_TOKEN`                      | API token, and the recommended name — shared with the VulnCheck SDKs and MCP server. Takes precedence over `~/.config/vulncheck/vulncheck.yaml`; while set, `auth login` and `auth logout` refuse rather than writing a file that would be ignored. |
 | `VC_TOKEN`                                 | Legacy alias, still fully supported and **taking precedence over `VULNCHECK_API_TOKEN` when both are set**, so no existing setup changes credential. Clear both to fall back to the config file. `auth status` reports which is in use. |
 | `NO_COLOR`                                 | Any non-empty value disables ANSI styling. |
+| `VULNCHECK_LANG`                           | Language of help text and messages (`en-us`, `de-de`, `es-es`, `fr-fr`, `it-it`, `ja-jp`, `ko-kr`, `pt-br`, `zh-tw`; also `ja`, `ja_JP.UTF-8`, ...). Defaults to the system language. Only human-readable text changes: JSON keys, error `code`s and exit codes are the same in every language, but the error `message` and `hint` and the `short` descriptions in `vulncheck commands` follow the language, so pin `VULNCHECK_LANG=en-us` if a script matches on that text. |
 | `CI` / `BUILD_NUMBER` / `RUN_ID`           | Any of these set implies non-interactive mode (no prompts). |
 
 ### Exit codes
@@ -131,7 +167,7 @@ In `--json` mode, errors are emitted to **stdout** as:
 }
 ```
 
-`code` is one of: `internal`, `validation`, `auth_required`, `auth_invalid`, `not_found`, `rate_limited`, `network`, `bad_request`, `cancelled`. `http_status` is omitted for non-HTTP errors. `hint` is optional remediation context, present only when the message alone isn't actionable (e.g. naming the variable that supplied a rejected token). Rendered on stderr as `hint: ...` outside `--json` mode.
+`code` is one of: `internal`, `validation`, `auth_required`, `auth_invalid`, `not_found`, `rate_limited`, `network`, `bad_request`, `cancelled`. `http_status` is omitted for non-HTTP errors. `hint` is optional remediation context, present only when the message alone isn't actionable (e.g. naming the variable that supplied a rejected token). Rendered on stderr as `hint: ...` outside `--json` mode; the `hint:` label, like `message` and `hint` themselves, follows the [language](#language).
 
 ### Probe commands
 

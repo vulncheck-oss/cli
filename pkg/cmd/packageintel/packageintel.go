@@ -125,7 +125,7 @@ func vulnerabilityPackages(connect connector) *cobra.Command {
 		// One CVE per call. cobra's default would accept a second one and drop it.
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
-				return errs.Validation("expected one CVE id, got %d\n\nUsage:\n  %s", len(args), cmd.UseLine())
+				return errs.Validation("%s%s", fmt.Sprintf(i18n.C.PackagesExpectOneCVE, len(args)), i18n.UsageSuffix(cmd))
 			}
 			if !cveID.MatchString(args[0]) {
 				return errs.Validation("expected a CVE id such as CVE-2021-44228, got %q", args[0])

@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2/quick"
@@ -78,13 +79,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) View() string {
 	if !m.ready {
-		return "\n  Initializing..."
+		return "\n  " + i18n.C.Initializing
 	}
 	return fmt.Sprintf("%s\n%s\n%s", m.headerView(), m.viewport.View(), m.footerView())
 }
 
 func (m model) headerView() string {
-	title := titleStyle.Render("Browsing index: " + m.index)
+	title := titleStyle.Render(fmt.Sprintf(i18n.C.BrowsingIndex, m.index))
 	line := strings.Repeat("─", max(0, m.viewport.Width-lipgloss.Width(title)))
 	return lipgloss.JoinHorizontal(lipgloss.Center, title, line)
 }

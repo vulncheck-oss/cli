@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"strings"
 	"time"
 
@@ -75,11 +77,11 @@ func (m downloadModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m downloadModel) View() string {
 	if m.err != nil {
-		return "Error downloading: " + m.err.Error() + "\n"
+		return fmt.Sprintf(i18n.C.DownloadError, m.err.Error())
 	}
 
 	pad := strings.Repeat(" ", padding)
 	return "\n" +
 		pad + m.progress.View() + "\n\n" +
-		pad + helpStyle("Press any key to quit")
+		pad + helpStyle(i18n.C.PressAnyKey)
 }

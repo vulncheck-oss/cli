@@ -23,7 +23,7 @@ func LatestCommand() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Force upgrade even if already on the latest version")
+	cmd.Flags().BoolVarP(&force, "force", "f", false, i18n.C.UpgradeFlagForce)
 
 	session.DisableAuthCheck(cmd)
 	return cmd
@@ -34,7 +34,7 @@ func runUpgradeLatest(force bool) error {
 
 	release, err := getLatestRelease()
 	if err != nil {
-		return fmt.Errorf("failed to fetch latest release: %v", err)
+		return fmt.Errorf(i18n.C.UpgradeFetchLatestFailed, err)
 	}
 
 	latestVersion := strings.TrimPrefix(release.TagName, "v")
@@ -43,30 +43,30 @@ func runUpgradeLatest(force bool) error {
 	if !force {
 		// Handle development version
 		if currentVersion == "DEV" || currentVersion == "" {
-			fmt.Printf("🔄 Upgrading from development build to %s...\n", latestVersion)
+			fmt.Printf(i18n.C.UpgradeFromDev, latestVersion)
 		} else {
 			currentV, err := version.NewVersion(currentVersion)
 			if err != nil {
-				return fmt.Errorf("invalid current version: %v", err)
+				return fmt.Errorf(i18n.C.UpgradeInvalidCurrent, err)
 			}
 
 			latestV, err := version.NewVersion(latestVersion)
 			if err != nil {
-				return fmt.Errorf("invalid latest version: %v", err)
+				return fmt.Errorf(i18n.C.UpgradeInvalidLatest, err)
 			}
 
 			if !latestV.GreaterThan(currentV) {
-				fmt.Printf("✅ Already on the latest version (%s)\n", currentVersion)
+				fmt.Printf(i18n.C.UpgradeAlreadyLatest, currentVersion)
 				return nil
 			}
 
-			fmt.Printf("🔄 Upgrading from %s to %s...\n", currentVersion, latestVersion)
+			fmt.Printf(i18n.C.UpgradeFromTo, currentVersion, latestVersion)
 		}
 	} else {
 		if currentVersion == "DEV" || currentVersion == "" {
-			fmt.Printf("🔄 Force upgrading from development build to %s...\n", latestVersion)
+			fmt.Printf(i18n.C.UpgradeForceFromDev, latestVersion)
 		} else {
-			fmt.Printf("🔄 Force upgrading from %s to %s...\n", currentVersion, latestVersion)
+			fmt.Printf(i18n.C.UpgradeForceFromTo, currentVersion, latestVersion)
 		}
 	}
 
@@ -74,8 +74,8 @@ func runUpgradeLatest(force bool) error {
 		return err
 	}
 
-	fmt.Printf("✅ Successfully upgraded to version %s!\n", latestVersion)
-	fmt.Printf("🔗 Changelog: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n", latestVersion)
+	fmt.Printf(i18n.C.UpgradeSuccess, latestVersion)
+	fmt.Printf(i18n.C.UpgradeChangelog, latestVersion)
 
 	return nil
 }

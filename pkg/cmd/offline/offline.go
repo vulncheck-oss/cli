@@ -7,12 +7,13 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/purl"
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/status"
 	"github.com/vulncheck-oss/cli/pkg/cmd/offline/sync"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
 
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "offline <command>",
-		Short: "Offline commands",
+		Short: i18n.C.OfflineShort,
 		Run: func(cmd *cobra.Command, args []string) {
 			if err := cmd.Help(); err != nil {
 				panic(err)

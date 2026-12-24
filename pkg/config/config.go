@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/spf13/viper"
 	"github.com/vulncheck-oss/cli/pkg/environment"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"log"
 	"os"
 	"strings"
@@ -194,10 +195,9 @@ func (r Resolution) UnsetHint() string {
 	case 0:
 		return ""
 	case 1:
-		return "clear " + r.EnvVarsSet[0] + " from your environment"
+		return fmt.Sprintf(i18n.C.UnsetHintOne, r.EnvVarsSet[0])
 	default:
-		return "clear " + strings.Join(r.EnvVarsSet[:n-1], ", ") +
-			" and " + r.EnvVarsSet[n-1] + " from your environment"
+		return fmt.Sprintf(i18n.C.UnsetHintMany, strings.Join(r.EnvVarsSet[:n-1], ", "), r.EnvVarsSet[n-1])
 	}
 }
 

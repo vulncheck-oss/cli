@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/charmbracelet/bubbles/progress"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"os"
 	"strings"
 )
@@ -51,7 +52,7 @@ func NewProgress(total int) {
 
 	go func() {
 		if _, err := p.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "Could not start progress: %v", err)
+			fmt.Fprintf(os.Stderr, i18n.C.ProgressStartFailed, err)
 			os.Exit(1)
 		}
 	}()
@@ -84,5 +85,5 @@ func (m progressModel) View() string {
 	pad := strings.Repeat(" ", padding)
 	return "\n" +
 		pad + m.progress.ViewAs(m.percent) + "\n\n" +
-		pad + helpStyle("Press any key to quit")
+		pad + helpStyle(i18n.C.PressAnyKey)
 }

@@ -53,7 +53,7 @@ func NewCmdRoot() *cobra.Command {
 	i18n.Init()
 	cmd := &cobra.Command{
 		Use:   "vulncheck <command> <subcommand> [flags]",
-		Short: "VulnCheck CLI.",
+		Short: i18n.C.RootShort,
 		Long:  i18n.C.RootLong,
 		Example: heredoc.Doc(`
 			$ vulncheck indices list
@@ -107,16 +107,16 @@ func NewCmdRoot() *cobra.Command {
 		return ui.FlagErrorWrap(err)
 	})
 
-	cmd.PersistentFlags().BoolP("help", "h", false, "Show help for command")
-	cmd.PersistentFlags().Bool("json", false, "Emit output as JSON on stdout; info/progress are routed to stderr")
-	cmd.PersistentFlags().Bool("quiet", false, "Suppress informational output (errors and payloads still render)")
-	cmd.PersistentFlags().Bool("no-color", false, "Disable ANSI colour output (also honours NO_COLOR env)")
-	cmd.PersistentFlags().Bool("no-interactive", false, "Disable TUI prompts and confirmations; required for headless / CI use")
-	cmd.Flags().Bool("version", false, version.Short)
+	cmd.PersistentFlags().BoolP("help", "h", false, i18n.C.FlagHelp)
+	cmd.PersistentFlags().Bool("json", false, i18n.C.FlagJSON)
+	cmd.PersistentFlags().Bool("quiet", false, i18n.C.FlagQuiet)
+	cmd.PersistentFlags().Bool("no-color", false, i18n.C.FlagNoColor)
+	cmd.PersistentFlags().Bool("no-interactive", false, i18n.C.FlagNoInteractive)
+	cmd.Flags().Bool("version", false, i18n.C.VersionShort)
 
 	cmd.AddGroup(&cobra.Group{
 		ID:    "core",
-		Title: "Core Commands",
+		Title: i18n.C.CoreCommandsGroup,
 	})
 
 	cmd.AddCommand(version.Command())
@@ -138,6 +138,8 @@ func NewCmdRoot() *cobra.Command {
 	cmd.AddCommand(tag.Command())
 	cmd.AddCommand(pdns.Command())
 	cmd.AddCommand(offline.Command())
+
+	localizeUsage(cmd)
 
 	return cmd
 }
@@ -216,14 +218,14 @@ func authHint(kind errs.Kind) string {
 	switch {
 	case res.Shadowed:
 		return fmt.Sprintf(
-			"the token in use came from %s, which overrides the different token saved in your config file. To use the saved one, %s.",
+			i18n.C.AuthHintShadowed,
 			res.EnvVar, res.UnsetHint())
 	case res.FromEnv() && res.ConfigToken != "":
-		return fmt.Sprintf("the token in use came from %s, not your config file.", res.EnvVar)
+		return fmt.Sprintf(i18n.C.AuthHintEnvNotConfig, res.EnvVar)
 	case res.FromEnv():
 		// No config file to contrast with — saying "not your config file"
 		// here sends the user looking for one that was never written.
-		return fmt.Sprintf("the token in use came from %s.", res.EnvVar)
+		return fmt.Sprintf(i18n.C.AuthHintEnv, res.EnvVar)
 	default:
 		return ""
 	}
@@ -239,6 +241,7 @@ func Execute() {
 
 	root := NewCmdRoot()
 	root.SetContext(ctx)
+	localizeBuiltins(root)
 
 	err := root.ExecuteContext(ctx)
 	if err == nil {
@@ -256,7 +259,7 @@ func Execute() {
 	// "cancelled" and exit 130 rather than a network-shaped error.
 	classified := errs.Classify(err)
 	if ctx.Err() != nil && classified.Kind != errs.KindCancelled {
-		classified = errs.Wrap(errs.KindCancelled, err, "cancelled")
+		classified = errs.Wrap(errs.KindCancelled, err, "%s", i18n.C.ErrCancelled)
 	}
 
 	if classified.Hint == "" {
@@ -276,7 +279,7 @@ func Execute() {
 	} else {
 		_, _ = fmt.Fprintln(r.Stderr(), ui.Danger(classified.Message).Error())
 		if classified.Hint != "" {
-			_, _ = fmt.Fprintf(r.Stderr(), "hint: %s\n", classified.Hint)
+			_, _ = fmt.Fprintf(r.Stderr(), i18n.C.HintLabel, classified.Hint)
 		}
 	}
 

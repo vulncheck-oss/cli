@@ -19,7 +19,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/sdk"
 )
 
-func init() { i18n.Init() }
+func init() { i18n.Set(i18n.Default) }
 
 const (
 	log4jRow = `{"purl":"pkg:maven/org.apache.logging.log4j/log4j-core","ecosystem":"maven","kind":"language",` +

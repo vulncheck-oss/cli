@@ -68,7 +68,7 @@ func Command() *cobra.Command {
 			// --enrich would silently do nothing — hard-fail instead of
 			// pretending the flag took effect.
 			if opts.SbomInput != "" && len(opts.Enrich) > 0 {
-				return ui.Error("--enrich has no effect when reading a pre-built SBOM via --sbom-input-file")
+				return ui.Error(i18n.C.ScanEnrichWithInput)
 			}
 
 			// Enrichment fetches metadata from proxy.golang.org, Maven Central,
@@ -76,7 +76,7 @@ func Command() *cobra.Command {
 			// loudly rather than silently produce an SBOM missing the metadata
 			// the user opted in for.
 			if opts.Offline && len(opts.Enrich) > 0 {
-				return ui.Error("--enrich requires network access and cannot be combined with --offline")
+				return ui.Error(i18n.C.ScanEnrichOffline)
 			}
 
 			// Reject unrecognised scopes before cataloguing starts. An unknown
@@ -115,14 +115,14 @@ func Command() *cobra.Command {
 
 			if opts.SbomInput != "" {
 				scanTasks = append(scanTasks, taskin.Task{
-					Title: fmt.Sprintf("Loading SBOM from %s", opts.SbomInput),
+					Title: fmt.Sprintf(i18n.C.ScanLoadingSbom, opts.SbomInput),
 					Task: func(t *taskin.Task) error {
 						var err error
 						sbm, inputRefs, err = bill.LoadSBOM(opts.SbomInput)
 						if err != nil {
 							return err
 						}
-						t.Title = fmt.Sprintf("Loaded SBOM from %s", opts.SbomInput)
+						t.Title = fmt.Sprintf(i18n.C.ScanLoadedSbom, opts.SbomInput)
 						return nil
 					},
 				})
@@ -154,7 +154,7 @@ func Command() *cobra.Command {
 				}...)
 
 				if !opts.Offline && opts.Cpes {
-					return ui.Error("CPE extraction/scanning for online mode is coming soon")
+					return ui.Error(i18n.C.ScanCpeOnlineSoon)
 				}
 
 				if opts.Cpes {
@@ -299,12 +299,12 @@ func Command() *cobra.Command {
 
 			if opts.SbomFile != "" {
 				scanTasks = append(scanTasks, taskin.Task{
-					Title: fmt.Sprintf("Saving SBOM to %s", opts.SbomFile),
+					Title: fmt.Sprintf(i18n.C.ScanSavingSbom, opts.SbomFile),
 					Task: func(t *taskin.Task) error {
 						if err := bill.SaveSBOM(sbm, opts.SbomFile); err != nil {
 							return err
 						}
-						t.Title = fmt.Sprintf("SBOM saved to %s", opts.SbomFile)
+						t.Title = fmt.Sprintf(i18n.C.ScanSbomSaved, opts.SbomFile)
 						return nil
 					},
 				})
@@ -312,12 +312,12 @@ func Command() *cobra.Command {
 
 			if !opts.SbomOnly && opts.File {
 				scanTasks = append(scanTasks, taskin.Task{
-					Title: fmt.Sprintf("Saving results to %s", opts.FileName),
+					Title: fmt.Sprintf(i18n.C.ScanSavingResults, opts.FileName),
 					Task: func(t *taskin.Task) error {
 						if err := ui.JsonFile(result, opts.FileName); err != nil {
 							return err
 						}
-						t.Title = fmt.Sprintf("Results saved to %s", opts.FileName)
+						t.Title = fmt.Sprintf(i18n.C.ScanResultsSaved, opts.FileName)
 						return nil
 					},
 				})
@@ -358,7 +358,7 @@ func Command() *cobra.Command {
 					})
 				}
 				if opts.SbomFile != "" {
-					r.Info("SBOM generation completed successfully")
+					r.Info("%s", i18n.C.ScanSbomOnlyDone)
 				}
 				return nil
 			}
@@ -428,10 +428,10 @@ func Command() *cobra.Command {
 	cmd.Flags().StringVarP(&opts.SbomInput, "sbom-input-file", "i", "", i18n.C.FlagSpecifySbomInput)
 	cmd.Flags().BoolVarP(&opts.SbomOnly, "sbom-only", "s", false, i18n.C.FlagSpecifySbomOnly)
 	cmd.Flags().BoolVarP(&opts.Cpes, "include-cpes", "c", false, i18n.C.FlagIncludeCpes)
-	cmd.Flags().BoolVar(&opts.Offline, "offline", false, "Use offline mode to find CVEs - requires indices to be cached")
-	cmd.Flags().BoolVar(&opts.OfflineMeta, "offline-meta", false, "Use with offline mode to populate CVE metadata - requires the vulncheck-nvd2 index to be cached")
-	cmd.Flags().BoolVar(&opts.WarnOnIndex, "warn-on-index", false, "When an index is not present locally, show a warning instead of shutting down")
-	cmd.Flags().BoolVar(&opts.DisableUI, "disable-ui", false, "Disable interactive UI elements (progress bars, spinners)")
+	cmd.Flags().BoolVar(&opts.Offline, "offline", false, i18n.C.ScanFlagOffline)
+	cmd.Flags().BoolVar(&opts.OfflineMeta, "offline-meta", false, i18n.C.ScanFlagOfflineMeta)
+	cmd.Flags().BoolVar(&opts.WarnOnIndex, "warn-on-index", false, i18n.C.ScanFlagWarnOnIndex)
+	cmd.Flags().BoolVar(&opts.DisableUI, "disable-ui", false, i18n.C.ScanFlagDisableUI)
 	cmd.Flags().StringSliceVar(&opts.Enrich, "enrich", nil, i18n.C.FlagEnrich)
 
 	return cmd

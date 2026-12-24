@@ -1,6 +1,7 @@
 package purl
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/package-url/packageurl-go"
@@ -19,8 +20,8 @@ import (
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "purl <scheme>",
-		Short:   "Offline PURL lookup",
-		Long:    "Search offline package data via PURL schemes",
+		Short:   i18n.C.OfflinePurlShort,
+		Long:    i18n.C.OfflinePurlLong,
 		Example: "vulncheck offline purl \"pkg:hackage/aeson@0.3.2.8\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -32,7 +33,7 @@ func Command() *cobra.Command {
 			}
 
 			if packages.IsOS(instance) {
-				return fmt.Errorf("offline PURL lookups for this operating system are not supported yet - please contact support@vulncheck.com")
+				return errors.New(i18n.C.OfflinePurlUnsupportedOS)
 			}
 
 			indices, err := cache.Indices()
@@ -48,7 +49,7 @@ func Command() *cobra.Command {
 			}
 
 			if !indexAvailable {
-				return fmt.Errorf("index %s is required to proceed", instance.Type)
+				return fmt.Errorf(i18n.C.OfflineIndexRequired, instance.Type)
 			}
 
 			indices, err = cache.Indices()
@@ -62,7 +63,7 @@ func Command() *cobra.Command {
 				if err := ui.PurlInstance(instance); err != nil {
 					return err
 				}
-				r.Info("Searching index %s, last updated on %s", index.Name, utils.ParseDate(index.LastUpdated))
+				r.Info(i18n.C.OfflineSearching, index.Name, utils.ParseDate(index.LastUpdated))
 			}
 
 			results, stats, err := db.PURLSearch(index.Name, instance)
@@ -103,9 +104,9 @@ func Command() *cobra.Command {
 				vulnsFound += len(result.Vulnerabilities)
 			}
 
-			r.Stat("Results found", fmt.Sprintf("%d", len(results)))
-			r.Stat("Vulnerabilities found", fmt.Sprintf("%d", vulnsFound))
-			r.Stat("Search duration", stats.Duration.String())
+			r.Stat(i18n.C.StatResultsFound, fmt.Sprintf("%d", len(results)))
+			r.Stat(i18n.C.StatVulnsFound, fmt.Sprintf("%d", vulnsFound))
+			r.Stat(i18n.C.StatSearchDuration, stats.Duration.String())
 
 			for _, result := range results {
 				if err := ui.PurlVulns(result.Vulnerabilities); err != nil {

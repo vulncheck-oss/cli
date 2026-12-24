@@ -27,15 +27,15 @@ func Command() *cobra.Command {
 			// instead.
 			if res.FromEnv() {
 				e := errs.Validation(
-					"%s is set; `auth logout` cannot unset an environment variable",
+					i18n.C.LogoutEnvSet,
 					res.EnvVar)
 				if res.Shadowed {
 					return e.WithHint(
-						"to revoke and remove the token saved in your config file, %s, then run `vulncheck auth logout` again.",
+						i18n.C.LogoutEnvSetShadowedHint,
 						res.UnsetHint())
 				}
 				return e.WithHint(
-					"to stop using it, %s; revoke it with `vulncheck token remove <id>` if it should no longer work.",
+					i18n.C.LogoutEnvSetHint,
 					res.UnsetHint())
 			}
 

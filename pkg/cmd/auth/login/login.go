@@ -56,7 +56,7 @@ func Command() *cobra.Command {
 			case "web":
 				return web.CmdWeb(cmd, args)
 			default:
-				return ui.Error("Invalid choice")
+				return ui.Error(i18n.C.LoginInvalidChoice)
 			}
 		},
 	}

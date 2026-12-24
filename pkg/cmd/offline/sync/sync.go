@@ -2,6 +2,7 @@ package sync
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"slices"
 	"time"
 
@@ -33,8 +34,8 @@ func Command() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "sync",
-		Short:   "Sync indices",
-		Long:    "Sync indices for offline use",
+		Short:   i18n.C.OfflineSyncShort,
+		Long:    i18n.C.OfflineSyncLong,
 		Example: "vulncheck offline sync --add vulncheck-kev",
 		// Indices are named with --add/--remove, never positionally. Without
 		// this, cobra discards a bare index name and the sync silently falls
@@ -43,7 +44,7 @@ func Command() *cobra.Command {
 			if len(args) == 0 {
 				return nil
 			}
-			return errs.Validation("unexpected argument %q; use --add %s to sync that index\n\nUsage:\n  %s", args[0], args[0], cmd.UseLine())
+			return errs.Validation("%s%s", fmt.Sprintf(i18n.C.SyncUnexpectedArg, args[0], args[0]), i18n.UsageSuffix(cmd))
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
@@ -70,13 +71,13 @@ func Command() *cobra.Command {
 				if r.IsJSON() {
 					return r.JSON(syncResult{SchemaVersion: output.SchemaVersion, Action: "purge"})
 				}
-				r.Info("All cached indices have been purged.")
+				r.Info("%s", i18n.C.SyncPurged)
 				return nil
 			}
 
 			for _, index := range append(addIndices, removeIndices...) {
 				if !availableIndices[index] {
-					return fmt.Errorf("index '%s' does not exist", index)
+					return fmt.Errorf(i18n.C.IndexNotFound, index)
 				}
 			}
 
@@ -104,7 +105,7 @@ func Command() *cobra.Command {
 
 			if (len(selectedIndices) == 0 && len(removeIndices) == 0) || choose {
 				if !r.Interactive() {
-					return errs.Validation("no indices to sync; pass --add <name> (repeatable), --remove <name>, or --purge")
+					return errs.Validation("%s", i18n.C.SyncNothing)
 				}
 				options := make([]huh.Option[string], len(indices))
 				for i, index := range indices {
@@ -117,7 +118,7 @@ func Command() *cobra.Command {
 				form := huh.NewForm(
 					huh.NewGroup(
 						huh.NewMultiSelect[string]().
-							Title("Select indices to sync").
+							Title(i18n.C.SyncSelect).
 							Options(options...).
 							Height(10).
 							Filterable(true).
@@ -150,17 +151,17 @@ func Command() *cobra.Command {
 					ElapsedSeconds: elapsed.Seconds(),
 				})
 			}
-			r.Info("Sync completed in: %s", elapsed)
+			r.Info(i18n.C.SyncCompleted, elapsed)
 
 			return nil
 		},
 	}
 
-	cmd.Flags().BoolP("choose", "c", false, "Prompt to choose indices to sync, even if cached ones exist")
-	cmd.Flags().StringSliceVar(&addIndices, "add", nil, "Add specific indices to sync, separated by commas")
-	cmd.Flags().StringSliceVar(&removeIndices, "remove", nil, "Remove specific indices from sync")
-	cmd.Flags().BoolVar(&purge, "purge", false, "Purge all cached indices")
-	cmd.Flags().BoolVar(&force, "force", false, "Force a sync ignoring if the index is up-to-date")
+	cmd.Flags().BoolP("choose", "c", false, i18n.C.OfflineSyncFlagChoose)
+	cmd.Flags().StringSliceVar(&addIndices, "add", nil, i18n.C.OfflineSyncFlagAdd)
+	cmd.Flags().StringSliceVar(&removeIndices, "remove", nil, i18n.C.OfflineSyncFlagRemove)
+	cmd.Flags().BoolVar(&purge, "purge", false, i18n.C.OfflineSyncFlagPurge)
+	cmd.Flags().BoolVar(&force, "force", false, i18n.C.OfflineSyncFlagForce)
 
 	return cmd
 }
@@ -177,12 +178,12 @@ func EnsureIndexSync(indices cache.InfoFile, indexType string, fail bool) (bool,
 	}
 
 	if config.IsCI() || fail || !output.Interactive() {
-		return false, fmt.Errorf("index %s is required and not cached yet; run `vulncheck offline sync --add %s` first", indexType, indexType)
+		return false, fmt.Errorf(i18n.C.SyncNotCached, indexType, indexType)
 	}
 
 	shouldSync := true
 	prompt := huh.NewConfirm().
-		Title(fmt.Sprintf("Index %s is required and not cached yet. Do you want to download it?", indexType)).
+		Title(fmt.Sprintf(i18n.C.SyncPrompt, indexType)).
 		Value(&shouldSync).WithTheme(huh.ThemeCatppuccin())
 
 	if err := prompt.Run(); err != nil {

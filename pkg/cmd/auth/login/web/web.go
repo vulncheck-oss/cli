@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"github.com/charmbracelet/huh/spinner"
 	"github.com/pkg/browser"
@@ -33,17 +34,17 @@ func CmdWeb(cmd *cobra.Command, args []string) error {
 	}
 
 	if !inquiry.IsPortAvailable(inquiry.Port) {
-		return fmt.Errorf("this method is not available, try vc auth login token")
+		return errors.New(i18n.C.LoginWebUnavailable)
 	}
 
-	ui.Info("Attempting to launch console.vulncheck.com in your browser...")
+	ui.Info(i18n.C.LoginWebLaunching)
 
 	var errorResponse error
 	var token string
 
 	_ = spinner.New().
 		Style(ui.Pantone).
-		Title(" Awaiting Verification...").Action(func() {
+		Title(i18n.C.LoginWebAwaiting).Action(func() {
 
 		if err := browser.OpenURL(fmt.Sprintf("%s/inquiry", environment.Env.WEB)); err != nil {
 			errorResponse = err
@@ -62,7 +63,7 @@ func CmdWeb(cmd *cobra.Command, args []string) error {
 			return
 		}
 		if tkn == "denied" {
-			errorResponse = fmt.Errorf("request denied")
+			errorResponse = errors.New(i18n.C.LoginWebDenied)
 			return
 		}
 		token = tkn

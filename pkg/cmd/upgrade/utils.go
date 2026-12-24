@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"io"
 	"net/http"
 	"os"
@@ -163,7 +164,7 @@ func downloadAndInstall(downloadURL, filename, expectedSHA256, currentVersion st
 	}()
 
 	// Download file
-	fmt.Printf("📥 Downloading %s...\n", filename)
+	fmt.Printf(i18n.C.UpgradeDownloading, filename)
 	resp, err := httpClient.Get(downloadURL)
 	if err != nil {
 		return err
@@ -198,15 +199,15 @@ func downloadAndInstall(downloadURL, filename, expectedSHA256, currentVersion st
 	if got := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(got, expectedSHA256) {
 		return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", filename, expectedSHA256, got)
 	}
-	fmt.Printf("🔒 Verified SHA-256 checksum\n")
+	fmt.Print(i18n.C.UpgradeChecksumVerified)
 
-	fmt.Printf("📦 Extracting %s...\n", filename)
+	fmt.Printf(i18n.C.UpgradeExtracting, filename)
 	binaryPath, err := extractArchive(tempFile, tempDir)
 	if err != nil {
 		return err
 	}
 
-	fmt.Printf("🔧 Installing new binary...\n")
+	fmt.Print(i18n.C.UpgradeInstalling)
 
 	if runtime.GOOS == "windows" {
 		// Create backup of current binary
@@ -217,7 +218,7 @@ func downloadAndInstall(downloadURL, filename, expectedSHA256, currentVersion st
 		if err := copyFile(currentExe, backupPath); err != nil {
 			return fmt.Errorf("failed to create backup: %v", err)
 		}
-		fmt.Printf("💾 Created backup at %s\n", backupPath)
+		fmt.Printf(i18n.C.UpgradeBackupCreated, backupPath)
 
 		// On Windows, use the atomic rename approach since file locking is different
 		tempBinary := currentExe + ".tmp"
@@ -521,12 +522,12 @@ func fetchExpectedChecksum(release *Release, version, assetName string) (string,
 func installRelease(release *Release, version, currentVersion string) error {
 	assetName, err := utils.GetPlatformAssetName(version)
 	if err != nil {
-		return fmt.Errorf("failed to determine platform asset: %v", err)
+		return fmt.Errorf(i18n.C.UpgradePlatformAssetFailed, err)
 	}
 
 	downloadURL, ok := findAsset(release, assetName)
 	if !ok {
-		return fmt.Errorf("asset %s not found in release %s", assetName, release.TagName)
+		return fmt.Errorf(i18n.C.UpgradeAssetNotFound, assetName, release.TagName)
 	}
 
 	expected, err := fetchExpectedChecksum(release, version, assetName)
@@ -535,7 +536,7 @@ func installRelease(release *Release, version, currentVersion string) error {
 	}
 
 	if err := downloadAndInstall(downloadURL, assetName, expected, currentVersion); err != nil {
-		return fmt.Errorf("failed to download and install: %v", err)
+		return fmt.Errorf(i18n.C.UpgradeInstallFailed, err)
 	}
 	return nil
 }

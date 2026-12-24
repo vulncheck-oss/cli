@@ -2,6 +2,7 @@ package ipintel
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"slices"
 
 	"github.com/spf13/cobra"
@@ -20,15 +21,15 @@ func Command() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "ipintel <3d|10d|30d> [flags]",
-		Short:   "IP Intel offline search",
-		Long:    "Search offline IP Intel data",
+		Short:   i18n.C.OfflineIpintelShort,
+		Long:    i18n.C.OfflineIpintelLong,
 		Example: "vulncheck offline ipintel 3d --country=Sweden",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
-				return fmt.Errorf("requires a timeframe argument: the timeframe (3d, 10d, or 30d)\n\nUsage:\n  %s", cmd.UseLine())
+				return fmt.Errorf("%s%s", i18n.C.IpintelTimeframeRequired, i18n.UsageSuffix(cmd))
 			}
 			if !slices.Contains(validTimeframes, args[0]) {
-				return fmt.Errorf("invalid timeframe: %s. Must be one of %v\n\nUsage:\n  %s", args[0], validTimeframes, cmd.UseLine())
+				return fmt.Errorf("%s%s", fmt.Sprintf(i18n.C.IpintelTimeframeInvalid, args[0], validTimeframes), i18n.UsageSuffix(cmd))
 			}
 			return nil
 		},
@@ -36,7 +37,7 @@ func Command() *cobra.Command {
 			r := output.FromCmd(cmd)
 
 			if country == "" && asn == "" && cidr == "" && countryCode == "" && hostname == "" && id == "" {
-				return fmt.Errorf("requires at least one filter flag\n\nUsage:\n  %s", cmd.UseLine())
+				return fmt.Errorf("%s%s", i18n.C.IpintelFilterRequired, i18n.UsageSuffix(cmd))
 			}
 
 			indices, err := cache.Indices()
@@ -50,7 +51,7 @@ func Command() *cobra.Command {
 			}
 
 			if !indexAvailable {
-				return fmt.Errorf("index %s is required to proceed", fmt.Sprintf("ipintel-%s", args[0]))
+				return fmt.Errorf(i18n.C.OfflineIndexRequired, fmt.Sprintf("ipintel-%s", args[0]))
 			}
 
 			indices, err = cache.Indices()
@@ -60,11 +61,11 @@ func Command() *cobra.Command {
 
 			index := indices.GetIndex(fmt.Sprintf("ipintel-%s", args[0]))
 			if index == nil {
-				return fmt.Errorf("index ipintel-%s is required for this command, and is not cached", args[0])
+				return fmt.Errorf(i18n.C.IpintelNotCached, args[0])
 			}
 
 			if !r.IsJSON() {
-				r.Info("Searching index %s, last updated on %s", index.Name, utils.ParseDate(index.LastUpdated))
+				r.Info(i18n.C.OfflineSearching, index.Name, utils.ParseDate(index.LastUpdated))
 			}
 
 			results, stats, err := db.IPIntelSearch(index.Name, country, asn, cidr, countryCode, hostname, id)
@@ -76,14 +77,14 @@ func Command() *cobra.Command {
 				return r.JSON(results)
 			}
 
-			r.Stat("Results found", fmt.Sprintf("%d", len(results)))
-			r.Stat("Search duration", stats.Duration.String())
+			r.Stat(i18n.C.StatResultsFound, fmt.Sprintf("%d", len(results)))
+			r.Stat(i18n.C.StatSearchDuration, stats.Duration.String())
 
 			for i, result := range results {
 				if i >= 10 {
 					break
 				}
-				r.Info("%2d. IP: %-15s Country: %-15s ASN: %-10s ID: %s",
+				r.Info(i18n.C.IpintelResultLine,
 					i+1, result.IP, result.Country, result.ASN, result.Type.ID)
 			}
 
@@ -91,12 +92,12 @@ func Command() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&country, "country", "", "Filter by country")
-	cmd.Flags().StringVar(&asn, "asn", "", "Filter by ASN")
-	cmd.Flags().StringVar(&cidr, "cidr", "", "Filter by CIDR")
-	cmd.Flags().StringVar(&countryCode, "country-code", "", "Filter by country code")
-	cmd.Flags().StringVar(&hostname, "hostname", "", "Filter by hostname")
-	cmd.Flags().StringVar(&id, "id", "", "Filter by ID")
+	cmd.Flags().StringVar(&country, "country", "", i18n.C.IpintelFlagCountry)
+	cmd.Flags().StringVar(&asn, "asn", "", i18n.C.IpintelFlagASN)
+	cmd.Flags().StringVar(&cidr, "cidr", "", i18n.C.IpintelFlagCIDR)
+	cmd.Flags().StringVar(&countryCode, "country-code", "", i18n.C.IpintelFlagCountryCode)
+	cmd.Flags().StringVar(&hostname, "hostname", "", i18n.C.IpintelFlagHostname)
+	cmd.Flags().StringVar(&id, "id", "", i18n.C.IpintelFlagID)
 
 	return cmd
 }
@@ -104,21 +105,21 @@ func Command() *cobra.Command {
 func AliasCommands() []*cobra.Command {
 	timeframes := []struct {
 		short string
-		long  string
+		days  int
 	}{
-		{"3d", "3 days"},
-		{"10d", "10 days"},
-		{"30d", "30 days"},
+		{"3d", 3},
+		{"10d", 10},
+		{"30d", 30},
 	}
 	var commands []*cobra.Command
 
 	for _, tf := range timeframes {
 		shortTf := tf.short
-		longTf := tf.long
+		days := tf.days
 		aliasCmd := &cobra.Command{
 			Use:     fmt.Sprintf("ipintel-%s [flags]", shortTf),
-			Short:   fmt.Sprintf("IP Intel offline search for %s timeframe", longTf),
-			Long:    fmt.Sprintf("Search offline IP Intel data for %s timeframe", longTf),
+			Short:   fmt.Sprintf(i18n.C.OfflineIpintelAliasShort, days),
+			Long:    fmt.Sprintf(i18n.C.OfflineIpintelAliasLong, days),
 			Example: fmt.Sprintf("vulncheck offline ipintel-%s --country=Sweden", shortTf),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				mainCmd := Command()

@@ -2,6 +2,7 @@ package login
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 
 	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/huh/spinner"
@@ -28,17 +29,17 @@ func GuardEnvToken() error {
 	}
 
 	e := errs.Validation(
-		"%s is set, so the CLI already authenticates with it and `auth login` would have no effect",
+		i18n.C.LoginEnvSet,
 		res.EnvVar)
 	if res.Shadowed {
 		return e.WithHint(
-			"a different token is already saved in your config file. To use it, %s, or keep using the environment token as-is.",
+			i18n.C.LoginEnvSetShadowedHint,
 			res.UnsetHint())
 	}
 	// Exported on purpose by anyone running an SDK or the MCP server too, so
 	// lead with the fact that nothing is wrong.
 	return e.WithHint(
-		"nothing to do if that is the token you want. To store a different credential in the config file instead, %s first.",
+		i18n.C.LoginEnvSetHint,
 		res.UnsetHint())
 }
 
@@ -48,17 +49,17 @@ func ChooseAuthMethod() (string, error) {
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title("Select an authentication method").
+				Title(i18n.C.LoginSelectMethod).
 				Options(
-					huh.NewOption("Login with a web browser (Does not work with Safari)", "web"),
-					huh.NewOption("Paste an authentication token", "token"),
+					huh.NewOption(i18n.C.LoginMethodWeb, "web"),
+					huh.NewOption(i18n.C.LoginMethodToken, "token"),
 				).Value(&choice),
 		),
 	)
 
 	err := form.Run()
 	if err != nil {
-		return "", ui.Error("Failed to select authentication method: %v", err)
+		return "", ui.Error(i18n.C.LoginSelectFailed, err)
 	}
 
 	return choice, nil
@@ -67,9 +68,9 @@ func ChooseAuthMethod() (string, error) {
 func ExistingToken() error {
 	logoutChoice := true
 	confirm := huh.NewForm(huh.NewGroup(huh.NewConfirm().
-		Title("You currently have a token saved. Do you want to invalidate it first?").
-		Affirmative("Yes").
-		Negative("No").
+		Title(i18n.C.LoginExistingToken).
+		Affirmative(i18n.C.Yes).
+		Negative(i18n.C.No).
 		Value(&logoutChoice))).WithTheme(huh.ThemeCatppuccin())
 	if err := confirm.Run(); err != nil {
 		return err
@@ -82,14 +83,14 @@ func ExistingToken() error {
 		// rather than silently revoking the caller's environment credential.
 		if _, err := session.InvalidateToken(config.Resolve().ConfigToken); err != nil {
 			if err := config.RemoveToken(); err != nil {
-				return ui.Error("Failed to remove token from config")
+				return ui.Error(i18n.C.LoginRemoveFailed)
 			}
-			ui.Info("Token was not valid, removing from config")
+			ui.Info(i18n.C.LoginTokenRemovedInvalid)
 		} else {
 			if err := config.RemoveToken(); err != nil {
-				return ui.Error("Failed to remove token from config")
+				return ui.Error(i18n.C.LoginRemoveFailed)
 			}
-			ui.Success("Token invalidated successfully")
+			ui.Success(i18n.C.LoginTokenInvalidated)
 		}
 	} else {
 		return nil
@@ -108,13 +109,13 @@ func SaveToken(token string) error {
 	} else {
 		_ = spinner.New().
 			Style(ui.Pantone).
-			Title(" Verifying token...").Action(func() {
+			Title(i18n.C.LoginVerifying).Action(func() {
 			res, err = session.CheckToken(token)
 		}).Run()
 	}
 
 	if err != nil {
-		return ui.Error("Token verification failed: %v", err)
+		return ui.Error(i18n.C.LoginTokenVerifyFailed, err)
 	}
 
 	// An env token still wins after this write, so don't imply the save
@@ -122,14 +123,14 @@ func SaveToken(token string) error {
 	// GuardEnvToken; this branch is reached by `auth status`, which re-verifies
 	// the active token without wanting to persist an environment value to disk.
 	if active := config.Resolve(); active.FromEnv() {
-		ui.Info(fmt.Sprintf("Verified as %s (%s) using the token from %s; config file not modified",
+		ui.Info(fmt.Sprintf(i18n.C.LoginVerifiedEnv,
 			res.Data.Name, res.Data.Email, active.EnvVar))
 		return nil
 	}
 
 	if err := config.SaveToken(token); err != nil {
-		return ui.Error("Failed to save token: %v", err)
+		return ui.Error(i18n.C.LoginSaveFailed, err)
 	}
-	ui.Success(fmt.Sprintf("Authenticated as %s (%s)", res.Data.Name, res.Data.Email))
+	ui.Success(fmt.Sprintf(i18n.C.LoginAuthenticated, res.Data.Name, res.Data.Email))
 	return nil
 }

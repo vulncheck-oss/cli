@@ -34,7 +34,7 @@ func Command() *cobra.Command {
 				return ui.Error(i18n.C.CpeErrorSchemeRequired)
 			case len(inputs) > 1 || fromFile != "":
 				if !r.IsJSON() {
-					return errs.Validation("batch cpe lookups require --json output")
+					return errs.Validation(i18n.C.BatchRequiresJSON, "cpe")
 				}
 				return batchCPE(cmd, inputs, r)
 			default:
@@ -43,7 +43,7 @@ func Command() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&fromFile, "from-file", "", "Read CPEs from a file, one per line (# comments and blank lines skipped)")
+	cmd.Flags().StringVar(&fromFile, "from-file", "", i18n.C.FlagFromFileCPE)
 
 	return cmd
 }

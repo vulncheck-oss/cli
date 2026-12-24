@@ -14,7 +14,10 @@
 // one directly via Validation/AuthRequired/etc.
 package errs
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
+)
 
 // Kind is the agent-facing error identifier. The string value is the
 // stable API contract — once shipped, do not rename.
@@ -160,7 +163,7 @@ func NotFound(format string, args ...any) *Error {
 
 // RateLimited indicates the caller is being throttled by the API.
 func RateLimited(cause error) *Error {
-	e := Wrap(KindRateLimited, cause, "rate limit exceeded; please retry later")
+	e := Wrap(KindRateLimited, cause, "%s", i18n.C.ErrRateLimited)
 	e.HTTPStatus = 429
 	return e
 }

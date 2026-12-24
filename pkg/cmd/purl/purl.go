@@ -38,7 +38,7 @@ func Command() *cobra.Command {
 				return ui.Error(i18n.C.PurlErrorSchemeRequired)
 			case len(inputs) > 1 || fromFile != "":
 				if !r.IsJSON() {
-					return errs.Validation("batch purl lookups require --json output")
+					return errs.Validation(i18n.C.BatchRequiresJSON, "purl")
 				}
 				return batchPurl(cmd, inputs, r)
 			default:
@@ -47,7 +47,7 @@ func Command() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&fromFile, "from-file", "", "Read PURLs from a file, one per line (# comments and blank lines skipped)")
+	cmd.Flags().StringVar(&fromFile, "from-file", "", i18n.C.FlagFromFilePURL)
 
 	return cmd
 }
