@@ -88,6 +88,9 @@ func (c *Client) GetTokens(params ...TokenListParams) (responseJSON *TokenResult
 
 	defer func() { _ = resp.Body.Close() }()
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 	return responseJSON, nil
 }
 
@@ -99,11 +102,18 @@ func (c *Client) CreateToken(label string) (responseJSON *TokenResponse, err err
 
 	defer func() { _ = resp.Body.Close() }()
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 	return responseJSON, nil
 }
 
 func (c *Client) DeleteToken(ID string) (responseJSON *TokenResponse, err error) {
-	resp, err := c.Request("DELETE", "/token/"+ID)
+	segment, err := PathSegment("token ID", ID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Request("DELETE", "/token/"+segment)
 	if err != nil {
 		return nil, err
 	}

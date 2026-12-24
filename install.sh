@@ -32,14 +32,20 @@ do
 done
 
 if [ -n "$SPECIFIED_VERSION" ]; then
-    VERSION="$SPECIFIED_VERSION"
+    # Accept "v1.2.3" as well as "1.2.3". The value goes into a download URL
+    # and a filename, so hold it to the shape of a release version.
+    VERSION="${SPECIFIED_VERSION#v}"
+    if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+        echo "Invalid version: $SPECIFIED_VERSION (expected X.Y.Z)"
+        exit 1
+    fi
     echo "Using specified version: $VERSION"
 else
     # Fetch the latest version from GitHub
     echo "Fetching latest version..."
-    VERSION=$(curl -s https://api.github.com/repos/vulncheck-oss/cli/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' | sed 's/v//')
+    VERSION=$(curl -fsSL https://api.github.com/repos/vulncheck-oss/cli/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' | sed 's/v//')
 
-    if [ -z "$VERSION" ]; then
+    if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
         echo "Failed to fetch the latest version. Please check your internet connection and try again."
         exit 1
     fi
@@ -161,24 +167,91 @@ fi
 # Download URL
 URL="https://github.com/vulncheck-oss/cli/releases/download/v${VERSION}/${FILENAME}"
 
-# Create a temporary directory
-TEMP_DIR=$(mktemp -d)
-cd "$TEMP_DIR"
+CHECKSUMS="vulncheck_${VERSION}_checksums.txt"
+CHECKSUMS_URL="https://github.com/vulncheck-oss/cli/releases/download/v${VERSION}/${CHECKSUMS}"
 
-# Download the file
+# Create a temporary directory. Everything below happens inside it, so stop if
+# it could not be created or entered: carrying on would download and unpack
+# into whatever directory this script was run from.
+TEMP_DIR=$(mktemp -d) || { echo "Failed to create a temporary directory."; exit 1; }
+cd "$TEMP_DIR" || { echo "Failed to enter $TEMP_DIR."; exit 1; }
+trap 'cd / 2>/dev/null; rm -rf "$TEMP_DIR"' EXIT
+
+# Download the file. -f makes curl fail on an HTTP error instead of saving the
+# error page under the archive's name.
 echo "Downloading $FILENAME..."
-if [[ "$OS" == "Windows" ]]; then
-    powershell -Command "Invoke-WebRequest -Uri $URL -OutFile $FILENAME"
+if command -v curl >/dev/null 2>&1; then
+    curl -fLO "$URL"
 else
-    curl -LO "$URL"
+    # Git Bash normally ships curl; fall back to PowerShell where it does not.
+    powershell -Command "Invoke-WebRequest -Uri '$URL' -OutFile '$FILENAME'"
+fi
+if [ $? -ne 0 ] || [ ! -s "$FILENAME" ]; then
+    echo "Failed to download $URL"
+    exit 1
+fi
+
+# Verify the archive against the checksum manifest published with the release
+# before anything in it is unpacked or installed.
+echo "Verifying checksum..."
+VERIFY=true
+if command -v curl >/dev/null 2>&1; then
+    curl -fsSLO "$CHECKSUMS_URL"
+else
+    powershell -Command "Invoke-WebRequest -Uri '$CHECKSUMS_URL' -OutFile '$CHECKSUMS'"
+fi
+if [ $? -ne 0 ] || [ ! -s "$CHECKSUMS" ]; then
+    if [ -n "$SPECIFIED_VERSION" ]; then
+        # Releases before 1.2.0 were published without a manifest. A version
+        # asked for by name is still installed, with the gap stated.
+        echo "WARNING: release v$VERSION has no checksum manifest at"
+        echo "  $CHECKSUMS_URL"
+        echo "so this download cannot be verified. Continuing because the version was requested explicitly."
+        VERIFY=false
+    else
+        echo "Failed to download the checksum manifest from $CHECKSUMS_URL"
+        echo "The download cannot be verified, so it was not installed."
+        exit 1
+    fi
+fi
+
+if [ "$VERIFY" = true ]; then
+    EXPECTED_SUM=$(awk -v f="$FILENAME" '{ name = $2; sub(/^\*/, "", name) } name == f { print $1; exit }' "$CHECKSUMS")
+    if [ -z "$EXPECTED_SUM" ]; then
+        echo "The checksum manifest has no entry for $FILENAME, so it was not installed."
+        exit 1
+    fi
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_SUM=$(sha256sum "$FILENAME" | awk '{ print $1 }')
+    elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL_SUM=$(shasum -a 256 "$FILENAME" | awk '{ print $1 }')
+    elif command -v openssl >/dev/null 2>&1; then
+        ACTUAL_SUM=$(openssl dgst -sha256 "$FILENAME" | awk '{ print $NF }')
+    else
+        echo "None of sha256sum, shasum or openssl is available, so the download"
+        echo "cannot be verified and was not installed."
+        exit 1
+    fi
+    # sha256sum marks a filename it had to escape with a leading backslash.
+    ACTUAL_SUM="${ACTUAL_SUM#\\}"
+
+    if [ "$(printf '%s' "$ACTUAL_SUM" | tr 'A-F' 'a-f')" != "$(printf '%s' "$EXPECTED_SUM" | tr 'A-F' 'a-f')" ]; then
+        echo "Checksum mismatch for $FILENAME"
+        echo "  expected: $EXPECTED_SUM"
+        echo "  actual:   $ACTUAL_SUM"
+        echo "The download is corrupt or has been tampered with. Nothing was installed."
+        exit 1
+    fi
+    echo "Checksum verified."
 fi
 
 # Extract the contents
 echo "Extracting..."
 if [[ "$FILENAME" == *.zip ]]; then
-    unzip "$FILENAME"
+    unzip -q "$FILENAME" || { echo "Failed to extract $FILENAME"; exit 1; }
 elif [[ "$FILENAME" == *.tar.gz ]]; then
-    tar -xzf "$FILENAME"
+    tar -xzf "$FILENAME" || { echo "Failed to extract $FILENAME"; exit 1; }
 fi
 
 # Get the name of the extracted folder
@@ -211,11 +284,11 @@ fi
 # Copy the binary to the install directory
 echo "Installing vulncheck to $INSTALL_DIR..."
 if [[ "$OS" == "Windows" ]]; then
-    mv "$EXTRACTED_FOLDER/bin/vulncheck.exe" "$INSTALL_DIR"
+    mv "$EXTRACTED_FOLDER/bin/vulncheck.exe" "$INSTALL_DIR" || { echo "Failed to install vulncheck to $INSTALL_DIR"; exit 1; }
 elif [[ "$SYSTEM_WIDE" == true ]]; then
-    sudo mv "$EXTRACTED_FOLDER/bin/vulncheck" "$INSTALL_DIR"
+    sudo mv "$EXTRACTED_FOLDER/bin/vulncheck" "$INSTALL_DIR" || { echo "Failed to install vulncheck to $INSTALL_DIR"; exit 1; }
 else
-    mv "$EXTRACTED_FOLDER/bin/vulncheck" "$INSTALL_DIR"
+    mv "$EXTRACTED_FOLDER/bin/vulncheck" "$INSTALL_DIR" || { echo "Failed to install vulncheck to $INSTALL_DIR"; exit 1; }
     # Make sure it's executable for local installs
     chmod +x "$INSTALL_DIR/vulncheck"
 fi
@@ -246,8 +319,9 @@ if [[ -d "$EXTRACTED_FOLDER/share" ]]; then
     fi
 fi
 
-# Clean up
-cd ..
+# Clean up. The EXIT trap removes the temporary directory on every path out,
+# including the failures above.
+cd / 2>/dev/null
 rm -rf "$TEMP_DIR"
 
 echo "Installation complete!"

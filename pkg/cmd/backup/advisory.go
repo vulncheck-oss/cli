@@ -235,6 +235,9 @@ func advisoryCommand() *cobra.Command {
 			if downloadErr != nil {
 				return downloadErr
 			}
+			if err := ui.VerifySHA256(file, backup.SHA256); err != nil {
+				return err
+			}
 
 			if r.IsJSON() {
 				return r.JSON(map[string]any{

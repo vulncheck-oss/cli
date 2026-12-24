@@ -11,6 +11,9 @@ func (c *Client) GetRule(rule string) (string, error) {
 	// hard-coded here rather than plumbed through the API.
 	const index = "initial-access"
 
+	if err := checkPathSegment("rule", rule); err != nil {
+		return "", err
+	}
 	resp, err := c.ResetQuery().Request("GET", "/v3/rules/"+index+"/"+url.QueryEscape(rule))
 	if err != nil {
 		return "", err

@@ -2,6 +2,7 @@ package scan
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/utils"
 	"time"
 
 	"github.com/vulncheck-oss/cli/internal/output"
@@ -392,9 +393,9 @@ func Command() *cobra.Command {
 				r.Warn(i18n.C.ScanMalicious, len(result.Malicious))
 				for _, item := range result.Malicious {
 					if item.Source != "" {
-						r.Warn("  %s (%s)", item.Purl, item.Source)
+						r.Warn("  %s (%s)", utils.Printable(item.Purl), utils.Printable(item.Source))
 					} else {
-						r.Warn("  %s", item.Purl)
+						r.Warn("  %s", utils.Printable(item.Purl))
 					}
 				}
 			}
@@ -413,7 +414,7 @@ func Command() *cobra.Command {
 						r.Warn(i18n.C.ScanUnprocessedMore, len(result.Unprocessed)-shown)
 						break
 					}
-					r.Warn("  %s (%s)", item.Purl, item.Reason)
+					r.Warn("  %s (%s)", utils.Printable(item.Purl), utils.Printable(item.Reason))
 				}
 			}
 

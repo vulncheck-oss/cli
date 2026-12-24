@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/utils"
 	"io"
 	"os"
 	"slices"
@@ -229,7 +230,7 @@ func enrichmentScope(directives []string, aliases ...string) bool {
 }
 
 func SaveSBOM(sbm *sbom.SBOM, file string) error {
-	f, err := os.Create(file)
+	f, err := utils.CreateNoFollow(file)
 	if err != nil {
 		return fmt.Errorf("unable to create file %s: %w", file, err)
 	}
@@ -709,8 +710,16 @@ func GetMeta(ctx context.Context, vulns []models.ScanResultVulnerabilities) ([]m
 			return nil, err
 		}
 
+		// A detection the NVD index has no record for is reported without
+		// scores, as the offline path does, instead of crashing the scan.
+		if nvd2Response == nil || len(nvd2Response.Data) == 0 {
+			continue
+		}
+
 		vulns[i].InKEV = nvd2Response.Data[0].VulncheckKEVExploitAdd != nil
-		vulns[i].Published = *nvd2Response.Data[0].Published
+		if published := nvd2Response.Data[0].Published; published != nil {
+			vulns[i].Published = *published
+		}
 		vulns[i].CVSSBaseScore = baseScore(nvd2Response.Data[0])
 		vulns[i].CVSSTemporalScore = temporalScore(nvd2Response.Data[0])
 		vulns[i].Metrics = nvd2Response.Data[0].Metrics
@@ -760,7 +769,9 @@ func GetOfflineMeta(indices cache.InfoFile, vulns []models.ScanResultVulnerabili
 
 		if len(nvd2Response.Data) > 0 {
 			vulns[i].InKEV = nvd2Response.Data[0].VulncheckKEVExploitAdd != nil
-			vulns[i].Published = *nvd2Response.Data[0].Published
+			if published := nvd2Response.Data[0].Published; published != nil {
+				vulns[i].Published = *published
+			}
 			vulns[i].CVSSBaseScore = baseScore(nvd2Response.Data[0])
 			vulns[i].CVSSTemporalScore = temporalScore(nvd2Response.Data[0])
 			vulns[i].Metrics = nvd2Response.Data[0].Metrics

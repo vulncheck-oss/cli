@@ -28,8 +28,13 @@ type IndexCursorResponse struct {
 
 // https://docs.vulncheck.com/api/cursor
 func (c *Client) GetCursorIndex(index string, cursor string, queryParameters ...IndexQueryParameters) (responseJSON *IndexCursorResponse, err error) {
-	client := &http.Client{}
-	req, err := http.NewRequest("GET", c.GetUrl()+"/v3/index/"+url.QueryEscape(index)+"/cursor", nil)
+	if err := checkPathSegment("index", index); err != nil {
+		return nil, err
+	}
+	// The SDK's own client and the caller's context, so a stalled peer times
+	// out and Ctrl-C cancels an in-flight page.
+	client := newHTTPClient()
+	req, err := http.NewRequestWithContext(c.context(), "GET", c.GetUrl()+"/v3/index/"+url.QueryEscape(index)+"/cursor", nil)
 
 	if err != nil {
 		return nil, err
@@ -56,6 +61,9 @@ func (c *Client) GetCursorIndex(index string, cursor string, queryParameters ...
 	}
 
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 
 	return responseJSON, nil
 }

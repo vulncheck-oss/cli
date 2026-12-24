@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"slices"
@@ -154,11 +155,23 @@ func IndicesSync(ctx context.Context, indices []string, force bool, disableUI bo
 		return fmt.Errorf("failed to get cached indices: %w", err)
 	}
 
+	for _, index := range indices {
+		if !safeIndexName(index) {
+			return fmt.Errorf("%q is not a valid index name", index)
+		}
+	}
+
 	for i := len(indexInfo.Indices) - 1; i >= 0; i-- {
 		if !slices.Contains(indices, indexInfo.Indices[i].Name) {
-			indexDir := filepath.Join(configDir, indexInfo.Indices[i].Name)
-			if err := os.RemoveAll(indexDir); err != nil {
-				return fmt.Errorf("failed to remove index directory: %w", err)
+			// The name comes from sync_info.yaml. Only delete under it when
+			// it names a single entry of the indices directory: an empty
+			// name or ".." would otherwise resolve to the directory itself
+			// or its parent, which holds the saved token.
+			if safeIndexName(indexInfo.Indices[i].Name) {
+				indexDir := filepath.Join(configDir, indexInfo.Indices[i].Name)
+				if err := os.RemoveAll(indexDir); err != nil {
+					return fmt.Errorf("failed to remove index directory: %w", err)
+				}
 			}
 			indexInfo.Indices = append(indexInfo.Indices[:i], indexInfo.Indices[i+1:]...)
 		}
@@ -210,10 +223,54 @@ func IndicesSync(ctx context.Context, indices []string, force bool, disableUI bo
 	return nil
 }
 
+// safeIndexName reports whether name can be joined onto the indices directory
+// and still name one entry directly inside it.
+func safeIndexName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	return !strings.ContainsAny(name, `/\`) && !strings.ContainsRune(name, 0)
+}
+
+// purgeOwned removes only what the CLI itself keeps in dir: the database, the
+// sync record, downloaded backups and per-index directories.
+func purgeOwned(dir string) error {
+	names := []string{"data.db", "data.db-journal", "data.db-wal", "data.db-shm", "sync_info.yaml"}
+	if info, err := Indices(); err == nil {
+		for _, index := range info.Indices {
+			if safeIndexName(index.Name) {
+				names = append(names, index.Name)
+			}
+		}
+	}
+	for _, pattern := range []string{"*.zip", "*.part"} {
+		matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, match := range matches {
+			names = append(names, filepath.Base(match))
+		}
+	}
+	for _, name := range names {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func PurgeIndices() error {
 	configDir, err := config.IndicesDir()
 	if err != nil {
 		return fmt.Errorf("failed to get indices directory: %w", err)
+	}
+
+	// A directory the user pointed IndicesDir at may hold files that are not
+	// ours, so only the CLI's own files are removed from it. The default
+	// directory belongs to the CLI and is removed whole.
+	if !config.IsDefaultIndicesDir(configDir) {
+		if err := purgeOwned(configDir); err != nil {
+			return fmt.Errorf("failed to remove indices: %w", err)
+		}
+		return nil
 	}
 
 	// Remove the entire indices directory

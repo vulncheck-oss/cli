@@ -7,6 +7,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -68,7 +69,14 @@ func saveConfig(config *Config) error {
 	v.SetConfigPermissions(0600)
 	v.Set("Token", config.Token)
 	v.Set("IndicesDir", config.IndicesDir)
-	return v.WriteConfigAs(fmt.Sprintf("%s/vulncheck.yaml", dir))
+	path := fmt.Sprintf("%s/vulncheck.yaml", dir)
+	if err := v.WriteConfigAs(path); err != nil {
+		return err
+	}
+	// SetConfigPermissions only applies when the file is created. One that
+	// already existed keeps its old mode, so tighten it explicitly: it holds
+	// the API token.
+	return os.Chmod(path, 0600)
 }
 
 // mutateConfig applies fn to the config currently on disk and writes it back,
@@ -87,7 +95,10 @@ func mutateConfig(fn func(*Config)) error {
 func Dir() (string, error) {
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
-		return "", nil
+		// Returning "" here made every caller build paths from the
+		// filesystem root or the working directory, so the token was
+		// written to /vulncheck.yaml.
+		return "", fmt.Errorf("cannot locate the home directory to store configuration in: %w", err)
 	}
 	dir := fmt.Sprintf("%s/.config/vulncheck", homeDir)
 	// 0700: the directory holds the API token (in vulncheck.yaml, itself
@@ -119,6 +130,9 @@ func IndicesDir() (string, error) {
 
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
+		// Deliberately not an error: with no home directory the indices
+		// have always landed in the working directory, and environments
+		// without HOME rely on that.
 		return "", nil
 	}
 	dir := fmt.Sprintf("%s/.config/vulncheck/indices", homeDir)
@@ -126,6 +140,16 @@ func IndicesDir() (string, error) {
 		return "", fmt.Errorf("failed to create indices directory: %w", err)
 	}
 	return dir, nil
+}
+
+// IsDefaultIndicesDir reports whether dir is the indices directory the CLI
+// creates for itself, as opposed to one named by the IndicesDir setting.
+func IsDefaultIndicesDir(dir string) bool {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	return filepath.Clean(dir) == filepath.Join(homeDir, ".config", "vulncheck", "indices")
 }
 
 func SetIndicesDir(dir string) error {

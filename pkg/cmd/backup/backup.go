@@ -131,6 +131,9 @@ func Command() *cobra.Command {
 				}
 			}
 
+			if len(response.GetData()) == 0 {
+				return fmt.Errorf("no backup is available for index %s", index)
+			}
 			data := response.GetData()[0]
 			if r.IsJSON() {
 				return r.JSON(data)
@@ -173,6 +176,9 @@ func Command() *cobra.Command {
 				}
 			}
 
+			if len(response.GetData()) == 0 {
+				return fmt.Errorf("no backup is available for index %s", index)
+			}
 			file, err := utils.BackupFilename(response.GetData()[0].URL)
 			if err != nil {
 				return err
@@ -194,6 +200,11 @@ func Command() *cobra.Command {
 			}()
 			if downloadErr != nil {
 				return downloadErr
+			}
+			// The API publishes a checksum for every backup; hold the download
+			// to it before reporting success.
+			if err := ui.VerifySHA256(file, response.GetData()[0].Sha256); err != nil {
+				return err
 			}
 			if r.IsJSON() {
 				return r.JSON(map[string]any{

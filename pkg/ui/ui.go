@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/utils"
 	"os"
 	"os/exec"
 	"runtime"
@@ -19,15 +20,18 @@ var Gray = lipgloss.NewStyle().Foreground(lipgloss.Color("#cccccc"))
 var Emerald = lipgloss.NewStyle().Foreground(lipgloss.Color("#34d399"))
 var Red = lipgloss.NewStyle().Foreground(lipgloss.Color("#ff0000"))
 
+// ClearScreen clears the terminal. A failure to do so is cosmetic and is
+// ignored: it used to panic, which took down the command over an unset TERM.
 func ClearScreen() {
-	cmd := exec.Command("clear") // for Linux and macOS
 	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/c", "cls")
+		cmd := exec.Command("cmd", "/c", "cls")
+		cmd.Stdout = os.Stdout
+		_ = cmd.Run()
+		return
 	}
-	cmd.Stdout = os.Stdout
-	if err := cmd.Run(); err != nil {
-		panic(err)
-	}
+	// Written directly instead of running whichever `clear` is first on PATH:
+	// cursor home, erase the display, erase the scrollback.
+	_, _ = os.Stdout.WriteString("\x1b[H\x1b[2J\x1b[3J")
 }
 
 func Success(str string) {
@@ -77,7 +81,7 @@ func JsonFile(data interface{}, filename string) error {
 		return err
 	}
 
-	err = os.WriteFile(filename, marshaled, 0644)
+	err = utils.WriteFileNoFollow(filename, marshaled, 0644)
 	if err != nil {
 		return err
 	}

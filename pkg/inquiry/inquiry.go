@@ -13,11 +13,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/vulncheck-oss/cli/pkg/environment"
+	"github.com/vulncheck-oss/cli/pkg/sdk"
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
@@ -138,14 +140,23 @@ func callbackHandler(path string, action func(http.ResponseWriter, *http.Request
 	return mux
 }
 
-// listenLoopback binds Port on each loopback address. It succeeds if at least
-// one binds, since some machines have no IPv6 loopback.
+// listenLoopback binds Port on each loopback address. An address the machine
+// does not have (no IPv6 loopback, say) is skipped, but one that exists and is
+// already taken is an error: the console posts to a single address, so
+// carrying on with only the others would leave whoever holds that address to
+// receive the login callback, token included.
 func listenLoopback() ([]net.Listener, error) {
 	var listeners []net.Listener
 	var errs []error
 	for _, h := range loopbackHosts {
 		ln, err := net.Listen("tcp", net.JoinHostPort(h, Port))
 		if err != nil {
+			if !isAddrNotAvailable(err) {
+				for _, open := range listeners {
+					_ = open.Close()
+				}
+				return nil, err
+			}
 			errs = append(errs, err)
 			continue
 		}
@@ -191,6 +202,74 @@ func ListenFor(path string, action func(http.ResponseWriter, *http.Request, stri
 	return value, nil
 }
 
+// ListenForLogin runs both callbacks of a web login, the inquiry hash and then
+// the token, on one listener and returns the token. Holding the port from
+// start to finish matters: releasing it between the two steps left a window in
+// which another local process could bind it and be handed the token.
+//
+// Each step waits up to 30 seconds. As with ListenFor, running out of time is
+// not an error; the token is returned empty.
+func ListenForLogin() (string, error) {
+	hashes := make(chan string, 1)
+	tokens := make(chan string, 1)
+	var hashOnce, tokenOnce sync.Once
+	var tokenStep atomic.Bool
+
+	listeners, err := listenLoopback()
+	if err != nil {
+		return "", err
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle("/inquiry", callbackHandler("inquiry",
+		func(w http.ResponseWriter, r *http.Request, hash string) {
+			if err := UpdateInquiry(hash); err != nil {
+				fmt.Println(err)
+			}
+		},
+		func(v string) {
+			// Open the token step here, before the console sees this
+			// response, so a token posted straight afterwards is not lost.
+			tokenStep.Store(true)
+			hashOnce.Do(func() { hashes <- v })
+		}))
+	mux.Handle("/token", callbackHandler("token",
+		func(http.ResponseWriter, *http.Request, string) {},
+		func(v string) {
+			// Not before the inquiry step is over, as when the two steps
+			// each had their own listener.
+			if tokenStep.Load() {
+				tokenOnce.Do(func() { tokens <- v })
+			}
+		}))
+
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	for _, ln := range listeners {
+		go func(ln net.Listener) {
+			if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fmt.Println(err)
+			}
+		}(ln)
+	}
+	defer Shutdown(server)
+
+	select {
+	case <-hashes:
+	case <-time.After(30 * time.Second):
+	}
+	tokenStep.Store(true)
+
+	var token string
+	select {
+	case token = <-tokens:
+	case <-time.After(30 * time.Second):
+	}
+	return token, nil
+}
+
 func Shutdown(server *http.Server) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -202,9 +281,15 @@ func Shutdown(server *http.Server) {
 // UpdateInquiry update the inquiry passing ComputerName and user agent
 func UpdateInquiry(hash string) error {
 	var responseJSON *Response
+	// The hash arrives over the loopback callback; keep it to one path
+	// segment so it cannot steer this request to another route.
+	segment, err := sdk.PathSegment("inquiry", hash)
+	if err != nil {
+		return err
+	}
 	response, err := session.Connect("").
 		Form("name", GetName()).
-		Request("PUT", fmt.Sprintf("/inquiry/%s", hash))
+		Request("PUT", "/inquiry/"+segment)
 
 	if err != nil {
 		return err

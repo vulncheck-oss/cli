@@ -2,7 +2,10 @@ package sdk
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	stdurl "net/url"
+	"time"
 )
 
 // EnforceHTTPS refuses to follow a URL supplied by the upstream API
@@ -28,4 +31,72 @@ func EnforceHTTPS(rawURL string) error {
 		return fmt.Errorf("download URL is missing a host: %q", rawURL)
 	}
 	return nil
+}
+
+// maxDownloadRedirects matches net/http's own default limit.
+const maxDownloadRedirects = 10
+
+// downloadClient is shared so connections are reused across downloads.
+var downloadClient = newDownloadClient()
+
+// DownloadClient returns the HTTP client for fetching large files from URLs
+// the API hands out. It has no overall deadline, since a backup can
+// legitimately take a long time to arrive, but it does bound every phase a
+// stalled peer could otherwise hang forever: connecting, the TLS handshake and
+// waiting for response headers. Cancellation of the body read is the caller's
+// context. It also refuses a redirect that leaves https, which EnforceHTTPS
+// alone cannot see because it only inspects the first URL.
+func DownloadClient() *http.Client {
+	return downloadClient
+}
+
+func newDownloadClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	transport.TLSHandshakeTimeout = 30 * time.Second
+	transport.ResponseHeaderTimeout = 2 * time.Minute
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxDownloadRedirects {
+				return fmt.Errorf("stopped after %d redirects", maxDownloadRedirects)
+			}
+			if req.URL.Scheme != "https" {
+				return fmt.Errorf("refusing redirect to a non-https download URL (scheme=%q)", req.URL.Scheme)
+			}
+			return nil
+		},
+	}
+}
+
+// RedactURL returns rawURL without its query string, fragment or userinfo, for
+// use in error messages and logs. Backup URLs are pre-signed: the query string
+// is the credential, so printing it whole leaks a working download link.
+func RedactURL(rawURL string) string {
+	u, err := stdurl.Parse(rawURL)
+	if err != nil {
+		return "<unparseable URL>"
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.User = nil
+	return u.String()
+}
+
+// PathSegment escapes value for use as a single URL path segment and rejects
+// the values that would address a different route instead: an empty segment
+// and the dot segments, which servers and proxies resolve before routing.
+func PathSegment(what, value string) (string, error) {
+	switch value {
+	case "", ".", "..":
+		return "", fmt.Errorf("%q is not a valid %s", value, what)
+	}
+	return stdurl.PathEscape(value), nil
+}
+
+// checkPathSegment rejects the same values as PathSegment for callers that
+// keep their existing escaping.
+func checkPathSegment(what, value string) error {
+	_, err := PathSegment(what, value)
+	return err
 }

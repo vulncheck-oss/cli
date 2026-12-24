@@ -116,3 +116,95 @@ func TestListenLoopbackBindsOnlyLoopback(t *testing.T) {
 		_ = ln.Close()
 	}
 }
+
+// freePort returns a loopback port that was free a moment ago.
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	_ = ln.Close()
+	return port
+}
+
+func TestListenLoopbackFailsWhenAnAddressIsTaken(t *testing.T) {
+	origPort := Port
+	Port = freePort(t)
+	t.Cleanup(func() { Port = origPort })
+
+	// Someone else already holds the IPv4 loopback address.
+	squatter, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", Port))
+	if err != nil {
+		t.Skip("cannot bind the IPv4 loopback here")
+	}
+	defer func() { _ = squatter.Close() }()
+
+	listeners, err := listenLoopback()
+	assert.Error(t, err, "must not settle for the remaining addresses")
+	assert.Empty(t, listeners)
+}
+
+func TestListenForLoginHoldsThePortAcrossBothSteps(t *testing.T) {
+	const web = "https://console.vulncheck.com"
+	origWeb, origAPI, origPort := environment.Env.WEB, environment.Env.API, Port
+	t.Cleanup(func() { environment.Env.WEB, environment.Env.API, Port = origWeb, origAPI, origPort })
+
+	var inquiryPath string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		inquiryPath = r.URL.EscapedPath()
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer api.Close()
+
+	environment.Env.WEB = web
+	environment.Env.API = api.URL
+	Port = freePort(t)
+	base := "http://" + net.JoinHostPort("127.0.0.1", Port)
+
+	post := func(path, body string) int {
+		req, _ := http.NewRequest("POST", base+path, strings.NewReader(body))
+		req.Header.Set("Origin", web)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	type result struct {
+		token string
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		token, err := ListenForLogin()
+		done <- result{token, err}
+	}()
+
+	// Wait for the listener, then check a token sent before the inquiry step
+	// is ignored rather than accepted.
+	var status int
+	for i := 0; i < 200 && status == 0; i++ {
+		status = post("/token", `{"hash":"too-early"}`)
+	}
+	assert.Equal(t, 200, status)
+
+	assert.Equal(t, 200, post("/inquiry", `{"hash":"abc/../def"}`))
+	assert.Equal(t, "/inquiry/abc%2F..%2Fdef", inquiryPath, "the hash must stay one path segment")
+
+	// The port is still held between the steps: nobody else can take it.
+	if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", Port)); err == nil {
+		_ = ln.Close()
+		t.Fatal("login port was released between the inquiry and token steps")
+	}
+
+	assert.Equal(t, 200, post("/token", `{"hash":"the-token"}`))
+
+	got := <-done
+	assert.NoError(t, got.err)
+	assert.Equal(t, "the-token", got.token)
+}
