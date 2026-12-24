@@ -37,14 +37,14 @@ func validateIndex(ctx context.Context, index string, interactive bool) (string,
 
 	suggestions := utils.SuggestFor(index, indexNames)
 	if len(suggestions) == 0 {
-		return "", fmt.Errorf("index '%s' does not exist", index)
+		return "", fmt.Errorf(i18n.C.IndexNotFound, index)
 	}
 
 	// Non-interactive callers (--json, --no-interactive, CI, headless)
 	// can't see a prompt — return the original error with the suggestions
 	// surfaced in the message so the user can pick one and retry.
 	if !interactive {
-		return "", fmt.Errorf("index '%s' does not exist; did you mean: %s", index, joinSuggestions(suggestions))
+		return "", fmt.Errorf(i18n.C.IndexNotFoundSuggest, index, joinSuggestions(suggestions))
 	}
 
 	options := make([]huh.Option[string], len(suggestions))
@@ -56,13 +56,13 @@ func validateIndex(ctx context.Context, index string, interactive bool) (string,
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title(fmt.Sprintf("index '%s' does not exist. Did you mean one of these?", index)).
+				Title(fmt.Sprintf(i18n.C.IndexNotFoundPrompt, index)).
 				Options(options...).
 				Value(&selected),
 		),
 	)
 	if err := form.Run(); err != nil {
-		return "", fmt.Errorf("index '%s' does not exist", index)
+		return "", fmt.Errorf(i18n.C.IndexNotFound, index)
 	}
 
 	return selected, nil
@@ -120,7 +120,7 @@ func Command() *cobra.Command {
 					case reflect.Int:
 						intValue, err := strconv.Atoi(cmd.Flag(flag).Value.String())
 						if err != nil {
-							r.Warn("invalid value for --%s: %v", flag, err)
+							r.Warn(i18n.C.IndexInvalidFlagValue, flag, err)
 							continue
 						}
 						field.SetInt(int64(intValue))
@@ -204,7 +204,7 @@ func Command() *cobra.Command {
 					case reflect.Int:
 						intValue, err := strconv.Atoi(cmd.Flag(flag).Value.String())
 						if err != nil {
-							r.Warn("invalid value for --%s: %v", flag, err)
+							r.Warn(i18n.C.IndexInvalidFlagValue, flag, err)
 							continue
 						}
 						field.SetInt(int64(intValue))
@@ -249,7 +249,7 @@ func Command() *cobra.Command {
 	}
 
 	cmdList.Flags().BoolVarP(&opts.Full, "full", "f", false, i18n.C.IndexFlagFullResponse)
-	cmdList.Flags().BoolVar(&opts.All, "all", false, "Auto-paginate via next_cursor and emit a single combined data array")
+	cmdList.Flags().BoolVar(&opts.All, "all", false, i18n.C.IndexFlagAll)
 	cmdBrowse.Flags().BoolVarP(&opts.Full, "full", "f", false, i18n.C.IndexFlagFullResponse)
 
 	cmd.AddCommand(cmdList)

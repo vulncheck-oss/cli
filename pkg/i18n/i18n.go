@@ -2,10 +2,73 @@ package i18n
 
 import "github.com/MakeNowJust/heredoc/v2"
 
+// Copy holds the CLI's user-facing text. En is the English copy; each other locale (see
+// locale.go) has its own Copy, and any field it leaves empty falls back to En.
+//
+// Translations keep format verbs (%s, %d, %[1]s), command names, flag names, environment
+// variables, API paths and product names (VulnCheck, NVD, CPE, PURL, SBOM, KEV) unchanged;
+// TestFormatVerbs checks the verbs.
 type Copy struct {
 	AboutInfo       string
 	InteractiveOnly string
+	RootShort       string
 	RootLong        string
+
+	CoreCommandsGroup string
+	FlagHelp          string
+	FlagJSON          string
+	FlagQuiet         string
+	FlagNoColor       string
+	FlagNoInteractive string
+
+	// Cobra's own help text: usage headings, the help and completion commands.
+	HelpUsage                    string
+	HelpAliases                  string
+	HelpExamples                 string
+	HelpAvailableCommands        string
+	HelpAdditionalCommands       string
+	HelpFlags                    string
+	HelpGlobalFlags              string
+	HelpAdditionalTopics         string
+	HelpMoreInfo                 string
+	HelpCommandShort             string
+	HelpCommandLong              string
+	CompletionShort              string
+	CompletionLong               string
+	CompletionShellShort         string
+	CompletionFlagNoDescriptions string
+	CompletionBashLong           string
+	CompletionZshLong            string
+	CompletionFishLong           string
+	CompletionPowershellLong     string
+
+	VersionShort  string
+	CommandsShort string
+
+	OfflineShort          string
+	OfflineSyncShort      string
+	OfflineSyncLong       string
+	OfflineSyncFlagChoose string
+	OfflineSyncFlagAdd    string
+	OfflineSyncFlagRemove string
+	OfflineSyncFlagPurge  string
+	OfflineSyncFlagForce  string
+	OfflinePurlShort      string
+	OfflinePurlLong       string
+	OfflineCpeShort       string
+	OfflineCpeLong        string
+	OfflineCpeFlagStats   string
+
+	OfflineIpintelShort      string
+	OfflineIpintelLong       string
+	OfflineIpintelAliasShort string
+	OfflineIpintelAliasLong  string
+	IpintelFlagCountry       string
+	IpintelFlagASN           string
+	IpintelFlagCIDR          string
+	IpintelFlagCountryCode   string
+	IpintelFlagHostname      string
+	IpintelFlagID            string
 
 	AuthShort                   string
 	AuthStatusShort             string
@@ -199,9 +262,299 @@ type Copy struct {
 
 	ErrorNoToken      string
 	ErrorUnauthorized string
+
+	// Advisory query flags and validation.
+	AdvisoryFlagFeed            string
+	AdvisoryFlagCve             string
+	AdvisoryFlagVendor          string
+	AdvisoryFlagProduct         string
+	AdvisoryFlagPlatform        string
+	AdvisoryFlagVersion         string
+	AdvisoryFlagCpe             string
+	AdvisoryFlagPurl            string
+	AdvisoryFlagPackageName     string
+	AdvisoryFlagReferenceURL    string
+	AdvisoryFlagReferenceTag    string
+	AdvisoryFlagDescriptionLang string
+	AdvisoryFlagUpdatedAfter    string
+	AdvisoryFlagUpdatedBefore   string
+	AdvisoryFlagLimit           string
+	AdvisoryFlagPage            string
+	AdvisoryFlagCursor          string
+	AdvisoryFlagStartCursor     string
+	AdvisoryFlagAll             string
+	AdvisoryFlagFull            string
+	AdvisoryAllWithPage         string
+	AdvisoryAllWithCursor       string
+	AdvisoryAllWithLimit        string
+	FeedNotFound                string
+	FeedNotFoundSuggest         string
+	FeedNotFoundPrompt          string
+	IndexNotFound               string
+	IndexNotFoundSuggest        string
+	IndexNotFoundPrompt         string
+	IndexNameRequired           string
+	IndexInvalidFlagValue       string
+	IndexFlagAll                string
+
+	// Labels for key/value output (r.Stat).
+	StatPagesWalked     string
+	StatPageSize        string
+	StatPage            string
+	StatPageOf          string
+	StatLimit           string
+	StatNextCursor      string
+	StatResultsFound    string
+	StatResultsFiltered string
+	StatSearchDuration  string
+	StatSeconds         string
+	StatVulnsFound      string
+	StatTokenSource     string
+	StatFeed            string
+	StatCorpus          string
+	StatFormat          string
+	StatExpires         string
+	StatFilename        string
+	StatDateAdded       string
+
+	// Batch lookups and lookup flags.
+	BatchRequiresJSON string
+	FlagFromFileCPE   string
+	FlagFromFilePURL  string
+	FlagFromFileList  string
+	FlagFromFileTag   string
+	RuleResults       string
+	RuleFlagTable     string
+
+	// NVD flags.
+	NvdFlagResultsPerPage    string
+	NvdFlagStartIndex        string
+	NvdFlagCursor            string
+	NvdFlagLastModStart      string
+	NvdFlagLastModEnd        string
+	NvdFlagCveID             string
+	NvdFlagCveIDs            string
+	NvdFlagCpeName           string
+	NvdFlagIsVulnerable      string
+	NvdFlagVirtualMatch      string
+	NvdFlagVersionStart      string
+	NvdFlagVersionEnd        string
+	NvdFlagBoundType         string
+	NvdFlagVulnStatuses      string
+	NvdFlagCveTag            string
+	NvdFlagNoRejected        string
+	NvdFlagHasKev            string
+	NvdFlagVcVulnerableCPEs  string
+	NvdFlagPubStart          string
+	NvdFlagPubEnd            string
+	NvdFlagSourceIdentifier  string
+	NvdFlagHistoryCveID      string
+	NvdFlagEventName         string
+	NvdFlagChangeStart       string
+	NvdFlagChangeEnd         string
+	NvdFlagCpeNameID         string
+	NvdFlagCpeMatchString    string
+	NvdFlagMatchCriteriaCpes string
+	NvdFlagCpeMatchCveID     string
+	NvdFlagMatchCriteriaID   string
+	NvdFlagSourceOnly        string
+
+	// Offline lookups and sync.
+	OfflineIndexRequired     string
+	OfflineSearching         string
+	OfflinePurlUnsupportedOS string
+	IpintelTimeframeRequired string
+	IpintelTimeframeInvalid  string
+	IpintelFilterRequired    string
+	IpintelNotCached         string
+	IpintelResultLine        string
+	SyncUnexpectedArg        string
+	SyncPurged               string
+	SyncNothing              string
+	SyncSelect               string
+	SyncCompleted            string
+	SyncNotCached            string
+	SyncPrompt               string
+	PackagesExpectOneCVE     string
+
+	// Authentication.
+	LoginInvalidChoice       string
+	LoginTokenPrompt         string
+	LoginTokenVerifyFailed   string
+	LoginTokenInvalid        string
+	LoginWebUnavailable      string
+	LoginWebLaunching        string
+	LoginWebAwaiting         string
+	LoginWebDenied           string
+	LoginEnvSet              string
+	LoginEnvSetShadowedHint  string
+	LoginEnvSetHint          string
+	LoginSelectMethod        string
+	LoginMethodWeb           string
+	LoginMethodToken         string
+	LoginSelectFailed        string
+	LoginExistingToken       string
+	Yes                      string
+	No                       string
+	LoginRemoveFailed        string
+	LoginTokenRemovedInvalid string
+	LoginTokenInvalidated    string
+	LoginVerifying           string
+	LoginVerifiedEnv         string
+	LoginSaveFailed          string
+	LoginAuthenticated       string
+	LogoutEnvSet             string
+	LogoutEnvSetShadowedHint string
+	LogoutEnvSetHint         string
+	AuthStatusEnvVar         string
+	AuthStatusConfigFile     string
+	AuthStatusTokenRejected  string
+	AuthStatusOverriding     string
+	UnsetHintOne             string
+	UnsetHintMany            string
+	AuthHintShadowed         string
+	AuthHintEnvNotConfig     string
+	AuthHintEnv              string
+	HintLabel                string
+	AuthHelpGitHubActions    string
+	AuthHelpCI               string
+	AuthHelpDefault          string
+
+	// Error messages the classifier gives API and network failures.
+	ErrCancelled         string
+	ErrUnauthorizedToken string
+	ErrPaymentRequired   string
+	ErrForbidden         string
+	ErrNotFound          string
+	ErrRateLimited       string
+	ErrNetwork           string
+	ErrRequestFailed     string
+	ErrDNS               string
+
+	// Scan.
+	ScanEnrichWithInput string
+	ScanEnrichOffline   string
+	ScanLoadingSbom     string
+	ScanLoadedSbom      string
+	ScanCpeOnlineSoon   string
+	ScanSavingSbom      string
+	ScanSbomSaved       string
+	ScanSavingResults   string
+	ScanResultsSaved    string
+	ScanSbomOnlyDone    string
+	ScanFlagOffline     string
+	ScanFlagOfflineMeta string
+	ScanFlagWarnOnIndex string
+	ScanFlagDisableUI   string
+
+	// Tokens.
+	TokenFlagAllowStdout    string
+	TokenFlagLimit          string
+	TokenFlagPage           string
+	TokenFlagAll            string
+	TokenBrowseNeedsTTY     string
+	TokenNotFound           string
+	TokenLabelPrompt        string
+	TokenCreated            string
+	TokenCopyNow            string
+	PressEnter              string
+	TokenDetails            string
+	LabelSource             string
+	LabelLocation           string
+	LabelLastActivity       string
+	TokenChooseAction       string
+	TokenActionBack         string
+	TokenActionDelete       string
+	TokenActionQuit         string
+	TokenInvalidAction      string
+	TokenDeleteConfirm      string
+	TokenDeleteIrreversible string
+
+	// Upgrade.
+	UpgradeFlagForce              string
+	UpgradeFlagVersion            string
+	UpgradeFetchLatestFailed      string
+	UpgradeFetchVersionFailed     string
+	UpgradeInvalidCurrent         string
+	UpgradeInvalidLatest          string
+	UpgradePlatformAssetFailed    string
+	UpgradeAssetNotFound          string
+	UpgradeInstallFailed          string
+	UpgradeFromDev                string
+	UpgradeFromTo                 string
+	UpgradeForceFromDev           string
+	UpgradeForceFromTo            string
+	UpgradeAlreadyLatest          string
+	UpgradeSuccess                string
+	UpgradeChangelog              string
+	UpgradeDownloading            string
+	UpgradeExtracting             string
+	UpgradeBackupCreated          string
+	UpgradeInstalling             string
+	UpgradeInitiated              string
+	UpgradeCheckingCurrent        string
+	UpgradeCurrentDev             string
+	UpgradeCurrent                string
+	UpgradeFetchingLatest         string
+	UpgradeLatestAvailable        string
+	UpgradeCheckingPlatform       string
+	UpgradePlatformUnavailable    string
+	UpgradePlatformFound          string
+	UpgradePlatformUnavailableFor string
+	UpgradeLatestStable           string
+	UpgradeReleaseNotes           string
+	UpgradeRunLatestInstall       string
+	UpgradeAvailable              string
+	UpgradeRunLatestUpdate        string
+	UpgradeRunningLatest          string
+	UpgradeRunningNewer           string
+
+	// Table column headers and other terminal UI text.
+	ColName             string
+	ColTitle            string
+	ColDescription      string
+	ColBackup           string
+	ColWritten          string
+	ColFeed             string
+	ColAffected         string
+	ColRefs             string
+	ColUpdated          string
+	ColAvailable        string
+	ColSource           string
+	ColLocation         string
+	ColLastActivity     string
+	ColPart             string
+	ColVendor           string
+	ColProduct          string
+	ColVersion          string
+	ColUpdate           string
+	ColEdition          string
+	ColType             string
+	ColNamespace        string
+	ColQualifiers       string
+	ColSubpath          string
+	ColDetection        string
+	ColFixedVersion     string
+	ColFixed            string
+	ColCVSSBase         string
+	ColCVSSTemporal     string
+	ColIndex            string
+	ColLastSync         string
+	ColSize             string
+	CellYes             string
+	CellNo              string
+	DownloadError       string
+	DownloadProgressOf  string
+	DownloadProgress    string
+	PressAnyKey         string
+	ProgressStartFailed string
+	Initializing        string
+	BrowsingIndex       string
 }
 
-var C Copy
+// C is the copy in the current language. It starts as English, so code that never calls Init
+// (tests, tools) gets English text rather than empty strings.
+var C = En
 
 var En = Copy{
 	AboutInfo: heredoc.Doc(`
@@ -210,7 +563,63 @@ var En = Copy{
 					For API Documentation, please visit https://docs.vulncheck.com
 	`),
 	InteractiveOnly: "This command is interactive and cannot run in a CI environment, please try %s instead",
+	RootShort:       "VulnCheck CLI.",
 	RootLong:        "Work seamlessly with the VulnCheck API.",
+
+	CoreCommandsGroup: "Core Commands",
+	FlagHelp:          "Show help for command",
+	FlagJSON:          "Emit output as JSON on stdout; info/progress are routed to stderr",
+	FlagQuiet:         "Suppress informational output (errors and payloads still render)",
+	FlagNoColor:       "Disable ANSI colour output (also honours NO_COLOR env)",
+	FlagNoInteractive: "Disable TUI prompts and confirmations; required for headless / CI use",
+
+	HelpUsage:                    "Usage:",
+	HelpAliases:                  "Aliases:",
+	HelpExamples:                 "Examples:",
+	HelpAvailableCommands:        "Available Commands:",
+	HelpAdditionalCommands:       "Additional Commands:",
+	HelpFlags:                    "Flags:",
+	HelpGlobalFlags:              "Global Flags:",
+	HelpAdditionalTopics:         "Additional help topics:",
+	HelpMoreInfo:                 "Use \"%s\" for more information about a command.",
+	HelpCommandShort:             "Help about any command",
+	HelpCommandLong:              "Help provides help for any command in the application.\nSimply type %[1]s help [path to command] for full details.",
+	CompletionShort:              "Generate the autocompletion script for the specified shell",
+	CompletionLong:               "Generate the autocompletion script for %[1]s for the specified shell.\nSee each sub-command's help for details on how to use the generated script.\n",
+	CompletionShellShort:         "Generate the autocompletion script for %s",
+	CompletionFlagNoDescriptions: "disable completion descriptions",
+	CompletionBashLong:           "Generate the autocompletion script for the bash shell.\n\nThis script depends on the 'bash-completion' package.\nIf it is not installed already, you can install it via your OS's package manager.\n\nTo load completions in your current shell session:\n\n\tsource <(%[1]s completion bash)\n\nTo load completions for every new session, execute once:\n\n#### Linux:\n\n\t%[1]s completion bash > /etc/bash_completion.d/%[1]s\n\n#### macOS:\n\n\t%[1]s completion bash > $(brew --prefix)/etc/bash_completion.d/%[1]s\n\nYou will need to start a new shell for this setup to take effect.\n",
+	CompletionZshLong:            "Generate the autocompletion script for the zsh shell.\n\nIf shell completion is not already enabled in your environment you will need\nto enable it.  You can execute the following once:\n\n\techo \"autoload -U compinit; compinit\" >> ~/.zshrc\n\nTo load completions in your current shell session:\n\n\tsource <(%[1]s completion zsh)\n\nTo load completions for every new session, execute once:\n\n#### Linux:\n\n\t%[1]s completion zsh > \"${fpath[1]}/_%[1]s\"\n\n#### macOS:\n\n\t%[1]s completion zsh > $(brew --prefix)/share/zsh/site-functions/_%[1]s\n\nYou will need to start a new shell for this setup to take effect.\n",
+	CompletionFishLong:           "Generate the autocompletion script for the fish shell.\n\nTo load completions in your current shell session:\n\n\t%[1]s completion fish | source\n\nTo load completions for every new session, execute once:\n\n\t%[1]s completion fish > ~/.config/fish/completions/%[1]s.fish\n\nYou will need to start a new shell for this setup to take effect.\n",
+	CompletionPowershellLong:     "Generate the autocompletion script for powershell.\n\nTo load completions in your current shell session:\n\n\t%[1]s completion powershell | Out-String | Invoke-Expression\n\nTo load completions for every new session, add the output of the above command\nto your powershell profile.\n",
+
+	VersionShort:  "Show the current version, build date, and changelog URL",
+	CommandsShort: "Print the command tree as JSON for agent / skill capability discovery",
+
+	OfflineShort:          "Offline commands",
+	OfflineSyncShort:      "Sync indices",
+	OfflineSyncLong:       "Sync indices for offline use",
+	OfflineSyncFlagChoose: "Prompt to choose indices to sync, even if cached ones exist",
+	OfflineSyncFlagAdd:    "Add specific indices to sync, separated by commas",
+	OfflineSyncFlagRemove: "Remove specific indices from sync",
+	OfflineSyncFlagPurge:  "Purge all cached indices",
+	OfflineSyncFlagForce:  "Force a sync ignoring if the index is up-to-date",
+	OfflinePurlShort:      "Offline PURL lookup",
+	OfflinePurlLong:       "Search offline package data via PURL schemes",
+	OfflineCpeShort:       "Offline CPE lookup",
+	OfflineCpeLong:        "Search offline package data via CPE schemes",
+	OfflineCpeFlagStats:   "Output stats only",
+
+	OfflineIpintelShort:      "IP Intel offline search",
+	OfflineIpintelLong:       "Search offline IP Intel data",
+	OfflineIpintelAliasShort: "IP Intel offline search for a %d-day timeframe",
+	OfflineIpintelAliasLong:  "Search offline IP Intel data for a %d-day timeframe",
+	IpintelFlagCountry:       "Filter by country",
+	IpintelFlagASN:           "Filter by ASN",
+	IpintelFlagCIDR:          "Filter by CIDR",
+	IpintelFlagCountryCode:   "Filter by country code",
+	IpintelFlagHostname:      "Filter by hostname",
+	IpintelFlagID:            "Filter by ID",
 
 	AuthShort:       "Authenticate vulncheck with the VulnCheck portal",
 	AuthStatusShort: "Check authentication status",
@@ -369,7 +778,7 @@ var En = Copy{
 	PurlErrorSchemeRequired: "purl scheme is required",
 
 	PurlNoVulns:    "No Vulnerabilities were found for purl %s",
-	PurlVulnFound:  "1 Vulnerability were found for purl %s",
+	PurlVulnFound:  "1 vulnerability was found for purl %s",
 	PurlVulnsFound: "%d Vulnerabilities were found for purl %s",
 	PurlMalicious:  "purl %s is flagged as malicious (source: %s)",
 
@@ -391,7 +800,7 @@ var En = Copy{
 	ScanSbomStart:               "Generating SBOM",
 	ScanSbomLoad:                "Loading SBOM file %s",
 	ScanSbomEnd:                 "SBOM created",
-	ScanSbomLoaded:              "SBOM file loadded",
+	ScanSbomLoaded:              "SBOM file loaded",
 	ScanExtractPurlStart:        "Extracting PURLs",
 	ScanExtractPurlEnd:          "%d PURLs extracted",
 	ScanScanPurlStart:           "Scanning PURLs",
@@ -407,7 +816,7 @@ var En = Copy{
 
 	ScanScanCpeStartOffline:    "[OFFLINE] Scanning CPEs",
 	ScanScanCpeProgressOffline: "[OFFLINE] Scanning CPEs [%d/%d]",
-	ScanScanCpeEndOffline:      "[OFFLINE] Scanning CPEs: %d vulns found in %d",
+	ScanScanCpeEndOffline:      "[OFFLINE] Scanning CPEs: %d vulns found in %d CPEs",
 
 	ScanExtractCpeStart: "Extracting CPEs",
 	ScanExtractCpeEnd:   "%d CPEs extracted",
@@ -441,11 +850,303 @@ var En = Copy{
 
 	OfflineStatusShort: "Check the status of the offline database",
 	OfflineStatusLong:  "Check the status of the offline database",
-}
 
-func Init() {
-	C = En
-	// TODO: after a 2nd language is added, detect the system language and set the lang variable accordingly
-	// look at the LANG environment variable
-	// bonus: missing keys of the 2nd language fallback to En
+	// Advisory query flags and validation.
+	AdvisoryFlagFeed:            "Filter by advisory feed name (see 'vulncheck advisory feeds')",
+	AdvisoryFlagCve:             "Filter by CVE ID, e.g. CVE-2019-12255",
+	AdvisoryFlagVendor:          "Filter by vendor name",
+	AdvisoryFlagProduct:         "Filter by product name",
+	AdvisoryFlagPlatform:        "Filter by OS or platform",
+	AdvisoryFlagVersion:         "Filter by product version (semver aware)",
+	AdvisoryFlagCpe:             "Filter by CPE",
+	AdvisoryFlagPurl:            "Filter by package URL",
+	AdvisoryFlagPackageName:     "Filter by package name",
+	AdvisoryFlagReferenceURL:    "Filter by reference URL",
+	AdvisoryFlagReferenceTag:    "Filter by reference tag",
+	AdvisoryFlagDescriptionLang: "Filter by description language",
+	AdvisoryFlagUpdatedAfter:    "Updated after an RFC3339 date or date-math, e.g. now-30d",
+	AdvisoryFlagUpdatedBefore:   "Updated before an RFC3339 date or date-math",
+	AdvisoryFlagLimit:           "Records per page (max %d, default %d); ignored by --all",
+	AdvisoryFlagPage:            "Page number; page x limit may not exceed 10000",
+	AdvisoryFlagCursor:          "Continue from a next_cursor value emitted by --full; the only way past the result window without --all",
+	AdvisoryFlagStartCursor:     "Begin cursor pagination, so --full reports a next_cursor to continue from",
+	AdvisoryFlagAll:             "Auto-paginate via cursor at the maximum page size (%d) and emit every matching record; cannot be combined with --page",
+	AdvisoryFlagFull:            "Output the full response envelope, including _meta",
+	AdvisoryAllWithPage:         "--all cannot be combined with --page; --all pages through everything via cursor",
+	AdvisoryAllWithCursor:       "--all cannot be combined with --cursor or --start-cursor; it drives cursor pagination itself",
+	AdvisoryAllWithLimit:        "--all cannot be combined with --limit %d; it always walks at the maximum page size of %d",
+	FeedNotFound:                "advisory feed '%s' does not exist",
+	FeedNotFoundSuggest:         "advisory feed '%s' does not exist; did you mean: %s",
+	FeedNotFoundPrompt:          "advisory feed '%s' does not exist. Did you mean one of these?",
+	IndexNotFound:               "index '%s' does not exist",
+	IndexNotFoundSuggest:        "index '%s' does not exist; did you mean: %s",
+	IndexNotFoundPrompt:         "index '%s' does not exist. Did you mean one of these?",
+	IndexNameRequired:           "index name is required",
+	IndexInvalidFlagValue:       "invalid value for --%s: %v",
+	IndexFlagAll:                "Auto-paginate via next_cursor and emit a single combined data array",
+
+	// Labels for key/value output (r.Stat).
+	StatPagesWalked:     "Pages walked",
+	StatPageSize:        "Page size",
+	StatPage:            "Page",
+	StatPageOf:          "%d of %d",
+	StatLimit:           "Limit",
+	StatNextCursor:      "Next cursor",
+	StatResultsFound:    "Results found",
+	StatResultsFiltered: "Results found/filtered",
+	StatSearchDuration:  "Search duration",
+	StatSeconds:         "%.2f seconds",
+	StatVulnsFound:      "Vulnerabilities found",
+	StatTokenSource:     "Token source",
+	StatFeed:            "Feed",
+	StatCorpus:          "Corpus",
+	StatFormat:          "Format",
+	StatExpires:         "Expires",
+	StatFilename:        "Filename",
+	StatDateAdded:       "Date Added",
+
+	// Batch lookups and lookup flags.
+	BatchRequiresJSON: "batch %s lookups require --json output",
+	FlagFromFileCPE:   "Read CPEs from a file, one per line (# comments and blank lines skipped)",
+	FlagFromFilePURL:  "Read PURLs from a file, one per line (# comments and blank lines skipped)",
+	FlagFromFileList:  "Read list names from a file, one per line",
+	FlagFromFileTag:   "Read tag names from a file, one per line",
+	RuleResults:       "Results",
+	RuleFlagTable:     "Output as Table",
+
+	// NVD flags.
+	NvdFlagResultsPerPage:    "Results per page (the endpoint's maximum is also its default)",
+	NvdFlagStartIndex:        "Zero-based offset of the first result",
+	NvdFlagCursor:            "Cursor paging: pass \"\" for the first page, then each response's nextCursor (see --full)",
+	NvdFlagLastModStart:      "Last modified on or after, ISO-8601. Requires --last-mod-end-date",
+	NvdFlagLastModEnd:        "Last modified on or before, ISO-8601. Requires --last-mod-start-date",
+	NvdFlagCveID:             "A single CVE ID, e.g. CVE-2021-44228",
+	NvdFlagCveIDs:            "Comma-separated CVE IDs",
+	NvdFlagCpeName:           "A complete CPE 2.3 name; CVEs whose configurations match it",
+	NvdFlagIsVulnerable:      "Only CVEs where --cpe-name is marked vulnerable",
+	NvdFlagVirtualMatch:      "A CPE 2.3 name or prefix matched against configuration criteria",
+	NvdFlagVersionStart:      "Lower version bound; requires --virtual-match-string and --version-start-type",
+	NvdFlagVersionEnd:        "Upper version bound; requires --virtual-match-string and --version-end-type",
+	NvdFlagBoundType:         "including or excluding",
+	NvdFlagVulnStatuses:      "Comma-separated vulnStatus values, e.g. Analyzed,Modified",
+	NvdFlagCveTag:            "disputed, unsupported-when-assigned or exclusively-hosted-service",
+	NvdFlagNoRejected:        "Exclude rejected CVEs",
+	NvdFlagHasKev:            "Only CVEs in the CISA KEV catalog",
+	NvdFlagVcVulnerableCPEs:  "Include VulnCheck's flat vcVulnerableCPEs list on each record",
+	NvdFlagPubStart:          "Published on or after, ISO-8601. Requires --pub-end-date",
+	NvdFlagPubEnd:            "Published on or before, ISO-8601. Requires --pub-start-date",
+	NvdFlagSourceIdentifier:  "Only CVEs from this source, e.g. cve@mitre.org",
+	NvdFlagHistoryCveID:      "Only changes to this CVE",
+	NvdFlagEventName:         "Only changes of this type, e.g. \"CVE Modified\"",
+	NvdFlagChangeStart:       "Changed on or after, ISO-8601. Requires --change-end-date",
+	NvdFlagChangeEnd:         "Changed on or before, ISO-8601. Requires --change-start-date",
+	NvdFlagCpeNameID:         "A single dictionary entry by its NVD UUID",
+	NvdFlagCpeMatchString:    "A CPE 2.3 name or prefix, e.g. cpe:2.3:a:apache:log4j",
+	NvdFlagMatchCriteriaCpes: "The CPE names this match criteria UUID resolves to",
+	NvdFlagCpeMatchCveID:     "The match criteria in this CVE's configurations",
+	NvdFlagMatchCriteriaID:   "A single match criteria by its NVD UUID",
+	NvdFlagSourceOnly:        "Only the source with this identifier, e.g. cve@mitre.org",
+
+	// Offline lookups and sync.
+	OfflineIndexRequired:     "index %s is required to proceed",
+	OfflineSearching:         "Searching index %s, last updated on %s",
+	OfflinePurlUnsupportedOS: "offline PURL lookups for this operating system are not supported yet - please contact support@vulncheck.com",
+	IpintelTimeframeRequired: "requires a timeframe argument: the timeframe (3d, 10d, or 30d)",
+	IpintelTimeframeInvalid:  "invalid timeframe: %s. Must be one of %v",
+	IpintelFilterRequired:    "requires at least one filter flag",
+	IpintelNotCached:         "index ipintel-%s is required for this command, and is not cached",
+	IpintelResultLine:        "%2d. IP: %-15s Country: %-15s ASN: %-10s ID: %s",
+	SyncUnexpectedArg:        "unexpected argument %q; use --add %s to sync that index",
+	SyncPurged:               "All cached indices have been purged.",
+	SyncNothing:              "no indices to sync; pass --add <name> (repeatable), --remove <name>, or --purge",
+	SyncSelect:               "Select indices to sync",
+	SyncCompleted:            "Sync completed in: %s",
+	SyncNotCached:            "index %s is required and not cached yet; run `vulncheck offline sync --add %s` first",
+	SyncPrompt:               "Index %s is required and not cached yet. Do you want to download it?",
+	PackagesExpectOneCVE:     "expected one CVE id, got %d",
+
+	// Authentication.
+	LoginInvalidChoice:       "Invalid choice",
+	LoginTokenPrompt:         "Enter your authentication token",
+	LoginTokenVerifyFailed:   "Token verification failed: %v",
+	LoginTokenInvalid:        "Invalid token specified",
+	LoginWebUnavailable:      "this method is not available, try vulncheck auth login token",
+	LoginWebLaunching:        "Attempting to launch console.vulncheck.com in your browser...",
+	LoginWebAwaiting:         " Awaiting Verification...",
+	LoginWebDenied:           "request denied",
+	LoginEnvSet:              "%s is set, so the CLI already authenticates with it and `auth login` would have no effect",
+	LoginEnvSetShadowedHint:  "a different token is already saved in your config file. To use it, %s, or keep using the environment token as-is.",
+	LoginEnvSetHint:          "nothing to do if that is the token you want. To store a different credential in the config file instead, %s first.",
+	LoginSelectMethod:        "Select an authentication method",
+	LoginMethodWeb:           "Login with a web browser (Does not work with Safari)",
+	LoginMethodToken:         "Paste an authentication token",
+	LoginSelectFailed:        "Failed to select authentication method: %v",
+	LoginExistingToken:       "You currently have a token saved. Do you want to invalidate it first?",
+	Yes:                      "Yes",
+	No:                       "No",
+	LoginRemoveFailed:        "Failed to remove token from config",
+	LoginTokenRemovedInvalid: "Token was not valid, removing from config",
+	LoginTokenInvalidated:    "Token invalidated successfully",
+	LoginVerifying:           " Verifying token...",
+	LoginVerifiedEnv:         "Verified as %s (%s) using the token from %s; config file not modified",
+	LoginSaveFailed:          "Failed to save token: %v",
+	LoginAuthenticated:       "Authenticated as %s (%s)",
+	LogoutEnvSet:             "%s is set; `auth logout` cannot unset an environment variable",
+	LogoutEnvSetShadowedHint: "to revoke and remove the token saved in your config file, %s, then run `vulncheck auth logout` again.",
+	LogoutEnvSetHint:         "to stop using it, %s; revoke it with `vulncheck token remove <id>` if it should no longer work.",
+	AuthStatusEnvVar:         "%s environment variable",
+	AuthStatusConfigFile:     "config file",
+	AuthStatusTokenRejected:  "token rejected by server",
+	AuthStatusOverriding:     "%s is overriding a different token saved in your config file.",
+	UnsetHintOne:             "clear %s from your environment",
+	UnsetHintMany:            "clear %s and %s from your environment",
+	AuthHintShadowed:         "the token in use came from %s, which overrides the different token saved in your config file. To use the saved one, %s.",
+	AuthHintEnvNotConfig:     "the token in use came from %s, not your config file.",
+	AuthHintEnv:              "the token in use came from %s.",
+	HintLabel:                "hint: %s\n",
+	AuthHelpGitHubActions: heredoc.Doc(`
+		vulncheck: To use VulnCheck CLI in a GitHub Actions workflow, set the VULNCHECK_API_TOKEN environment variable. Example:
+		  env:
+		    VULNCHECK_API_TOKEN: ${{ secrets.VULNCHECK_API_TOKEN }}
+		Substitute your own secret name; vulncheck-oss/action uses VC_TOKEN, which is also still accepted.
+		Note that a secret that does not exist expands to an empty string, which reads here as no token at all.
+	`),
+	AuthHelpCI: heredoc.Doc(`
+		vulncheck: To use VulnCheck CLI in automation, set the VULNCHECK_API_TOKEN environment variable.
+	`),
+	AuthHelpDefault: heredoc.Doc(`
+		To get started with VulnCheck CLI, please run: vulncheck auth login
+		Alternatively, populate the VULNCHECK_API_TOKEN environment variable with a VulnCheck token acquired from the portal at https://console.vulncheck.com/token.
+	`),
+
+	// Error messages the classifier gives API and network failures.
+	ErrCancelled:         "cancelled",
+	ErrUnauthorizedToken: "unauthorized: token is missing or invalid",
+	ErrPaymentRequired:   "payment required: this endpoint is not included in your subscription",
+	ErrForbidden:         "forbidden: token lacks permission for this resource",
+	ErrNotFound:          "not found",
+	ErrRateLimited:       "rate limit exceeded; please retry later",
+	ErrNetwork:           "network error: %s",
+	ErrRequestFailed:     "request failed: %s",
+	ErrDNS:               "dns lookup failed: %s",
+
+	// Scan.
+	ScanEnrichWithInput: "--enrich has no effect when reading a pre-built SBOM via --sbom-input-file",
+	ScanEnrichOffline:   "--enrich requires network access and cannot be combined with --offline",
+	ScanLoadingSbom:     "Loading SBOM from %s",
+	ScanLoadedSbom:      "Loaded SBOM from %s",
+	ScanCpeOnlineSoon:   "CPE extraction/scanning for online mode is coming soon",
+	ScanSavingSbom:      "Saving SBOM to %s",
+	ScanSbomSaved:       "SBOM saved to %s",
+	ScanSavingResults:   "Saving results to %s",
+	ScanResultsSaved:    "Results saved to %s",
+	ScanSbomOnlyDone:    "SBOM generation completed successfully",
+	ScanFlagOffline:     "Use offline mode to find CVEs - requires indices to be cached",
+	ScanFlagOfflineMeta: "Use with offline mode to populate CVE metadata - requires the vulncheck-nvd2 index to be cached",
+	ScanFlagWarnOnIndex: "When an index is not present locally, show a warning instead of shutting down",
+	ScanFlagDisableUI:   "Disable interactive UI elements (progress bars, spinners)",
+
+	// Tokens.
+	TokenFlagAllowStdout:    "Include the newly-created token in the stdout JSON. Off by default: the token is written to stderr on its own line, so `> file.json` capture never contains the secret.",
+	TokenFlagLimit:          "Page size; 0 uses the server default",
+	TokenFlagPage:           "1-based page number; 0 starts at the first page",
+	TokenFlagAll:            "Auto-paginate through every page and emit one combined list",
+	TokenBrowseNeedsTTY:     "token browse requires an interactive terminal; use `vulncheck token list --json` instead",
+	TokenNotFound:           "selected token not found",
+	TokenLabelPrompt:        "Enter a label for the new token",
+	TokenCreated:            "Token created",
+	TokenCopyNow:            "Your new token (copy it now, it won't be shown again):",
+	PressEnter:              "Press Enter to continue...",
+	TokenDetails:            "Token Details",
+	LabelSource:             "Source:",
+	LabelLocation:           "Location:",
+	LabelLastActivity:       "Last Activity:",
+	TokenChooseAction:       "Choose an action",
+	TokenActionBack:         "Go back to token list",
+	TokenActionDelete:       "Delete token",
+	TokenActionQuit:         "Quit",
+	TokenInvalidAction:      "invalid action",
+	TokenDeleteConfirm:      "Are you sure you want to delete token %s?",
+	TokenDeleteIrreversible: "This action cannot be undone.",
+
+	// Upgrade.
+	UpgradeFlagForce:              "Force upgrade even if already on the latest version",
+	UpgradeFlagVersion:            "Upgrade to a specific version (e.g., 1.0.0)",
+	UpgradeFetchLatestFailed:      "failed to fetch latest release: %v",
+	UpgradeFetchVersionFailed:     "failed to fetch release for version %s: %v",
+	UpgradeInvalidCurrent:         "invalid current version: %v",
+	UpgradeInvalidLatest:          "invalid latest version: %v",
+	UpgradePlatformAssetFailed:    "failed to determine platform asset: %v",
+	UpgradeAssetNotFound:          "asset %s not found in release %s",
+	UpgradeInstallFailed:          "failed to download and install: %v",
+	UpgradeFromDev:                "🔄 Upgrading from development build to %s...\n",
+	UpgradeFromTo:                 "🔄 Upgrading from %s to %s...\n",
+	UpgradeForceFromDev:           "🔄 Force upgrading from development build to %s...\n",
+	UpgradeForceFromTo:            "🔄 Force upgrading from %s to %s...\n",
+	UpgradeAlreadyLatest:          "✅ Already on the latest version (%s)\n",
+	UpgradeSuccess:                "✅ Successfully upgraded to version %s!\n",
+	UpgradeChangelog:              "🔗 Changelog: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
+	UpgradeDownloading:            "📥 Downloading %s...\n",
+	UpgradeExtracting:             "📦 Extracting %s...\n",
+	UpgradeBackupCreated:          "💾 Created backup at %s\n",
+	UpgradeInstalling:             "🔧 Installing new binary...\n",
+	UpgradeInitiated:              "✅ Upgrade process initiated. The binary will be replaced momentarily.\n",
+	UpgradeCheckingCurrent:        "Checking current version",
+	UpgradeCurrentDev:             "Current version: %s (development build)",
+	UpgradeCurrent:                "Current version: %s",
+	UpgradeFetchingLatest:         "Fetching latest release from GitHub",
+	UpgradeLatestAvailable:        "Latest version available: %s",
+	UpgradeCheckingPlatform:       "Checking platform compatibility",
+	UpgradePlatformUnavailable:    "Platform-specific release (%s) not available",
+	UpgradePlatformFound:          "Platform asset found: %s",
+	UpgradePlatformUnavailableFor: "⚠️  Platform-specific release (%s) not available for version %s\n",
+	UpgradeLatestStable:           "💡 Latest stable release is %s\n",
+	UpgradeReleaseNotes:           "🔗 Release notes: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
+	UpgradeRunLatestInstall:       "💡 Run 'vulncheck upgrade latest' to install the latest stable version",
+	UpgradeAvailable:              "⬆️  Update available! You can upgrade from %s to %s\n",
+	UpgradeRunLatestUpdate:        "💡 Run 'vulncheck upgrade latest' to update to the latest version",
+	UpgradeRunningLatest:          "✅ You are running the latest version (%s)\n",
+	UpgradeRunningNewer:           "🚧 You are running a newer version (%s) than the latest release (%s)\n",
+
+	// Table column headers and other terminal UI text.
+	ColName:             "Name",
+	ColTitle:            "Title",
+	ColDescription:      "Description",
+	ColBackup:           "Backup",
+	ColWritten:          "Written",
+	ColFeed:             "Feed",
+	ColAffected:         "Affected",
+	ColRefs:             "Refs",
+	ColUpdated:          "Updated",
+	ColAvailable:        "Available",
+	ColSource:           "Source",
+	ColLocation:         "Location",
+	ColLastActivity:     "Last Activity",
+	ColPart:             "Part",
+	ColVendor:           "Vendor",
+	ColProduct:          "Product",
+	ColVersion:          "Version",
+	ColUpdate:           "Update",
+	ColEdition:          "Edition",
+	ColType:             "Type",
+	ColNamespace:        "Namespace",
+	ColQualifiers:       "Qualifiers",
+	ColSubpath:          "Subpath",
+	ColDetection:        "Detection",
+	ColFixedVersion:     "Fixed Version",
+	ColFixed:            "Fixed",
+	ColCVSSBase:         "CVSS Base",
+	ColCVSSTemporal:     "CVSS Temporal",
+	ColIndex:            "Index",
+	ColLastSync:         "Last Sync",
+	ColSize:             "Size",
+	CellYes:             "yes",
+	CellNo:              "no",
+	DownloadError:       "Error downloading: %s\n",
+	DownloadProgressOf:  "downloading %s: %d/%d bytes\n",
+	DownloadProgress:    "downloading %s: %d bytes\n",
+	PressAnyKey:         "Press any key to quit",
+	ProgressStartFailed: "Could not start progress: %v",
+	Initializing:        "Initializing...",
+	BrowsingIndex:       "Browsing index: %s",
 }

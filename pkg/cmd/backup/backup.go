@@ -38,7 +38,7 @@ func validateIndex(ctx context.Context, index string, interactive bool) (string,
 
 	suggestions := utils.SuggestFor(index, indexNames)
 	if len(suggestions) == 0 {
-		return "", fmt.Errorf("index '%s' does not exist", index)
+		return "", fmt.Errorf(i18n.C.IndexNotFound, index)
 	}
 
 	if !interactive {
@@ -46,7 +46,7 @@ func validateIndex(ctx context.Context, index string, interactive bool) (string,
 		for _, s := range suggestions[1:] {
 			joined += ", " + s
 		}
-		return "", fmt.Errorf("index '%s' does not exist; did you mean: %s", index, joined)
+		return "", fmt.Errorf(i18n.C.IndexNotFoundSuggest, index, joined)
 	}
 
 	options := make([]huh.Option[string], len(suggestions))
@@ -58,13 +58,13 @@ func validateIndex(ctx context.Context, index string, interactive bool) (string,
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title(fmt.Sprintf("index '%s' does not exist. Did you mean one of these?", index)).
+				Title(fmt.Sprintf(i18n.C.IndexNotFoundPrompt, index)).
 				Options(options...).
 				Value(&selected),
 		),
 	)
 	if err := form.Run(); err != nil {
-		return "", fmt.Errorf("index '%s' does not exist", index)
+		return "", fmt.Errorf(i18n.C.IndexNotFound, index)
 	}
 
 	return selected, nil
@@ -109,7 +109,7 @@ func Command() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 			if len(args) != 1 {
-				return ui.Error("index name is required")
+				return ui.Error(i18n.C.IndexNameRequired)
 			}
 
 			index := args[0]
@@ -136,9 +136,9 @@ func Command() *cobra.Command {
 				return r.JSON(data)
 			}
 
-			r.Stat("Filename", data.Filename)
+			r.Stat(i18n.C.StatFilename, data.Filename)
 			r.Stat("SHA256", data.Sha256)
-			r.Stat("Date Added", data.DateAdded)
+			r.Stat(i18n.C.StatDateAdded, data.DateAdded)
 			r.Stat("URL", data.URL)
 			return nil
 		},

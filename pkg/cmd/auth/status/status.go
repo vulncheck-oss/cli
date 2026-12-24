@@ -2,6 +2,7 @@ package status
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/errs"
@@ -40,12 +41,12 @@ type authStatus struct {
 // naming the concrete location so the user knows where to go and change it.
 func tokenSourceLabel(res config.Resolution) string {
 	if res.FromEnv() {
-		return res.EnvVar + " environment variable"
+		return fmt.Sprintf(i18n.C.AuthStatusEnvVar, res.EnvVar)
 	}
 	if dir, err := config.Dir(); err == nil {
 		return dir + "/vulncheck.yaml"
 	}
-	return "config file"
+	return i18n.C.AuthStatusConfigFile
 }
 
 func Command() *cobra.Command {
@@ -78,7 +79,7 @@ func Command() *cobra.Command {
 				if r.IsJSON() {
 					reason := err.Error()
 					if errors.Is(err, sdk.ErrorUnauthorized) {
-						reason = "token rejected by server"
+						reason = i18n.C.AuthStatusTokenRejected
 					}
 					s := newAuthStatus()
 					s.Authenticated = false
@@ -103,11 +104,11 @@ func Command() *cobra.Command {
 			}
 
 			// The most useful fact when an unexpected account is in play.
-			r.Stat("Token source", tokenSourceLabel(res))
+			r.Stat(i18n.C.StatTokenSource, tokenSourceLabel(res))
 			// Reported, not instructed: nothing failed, and an environment
 			// token winning is usually deliberate.
 			if res.Shadowed {
-				r.Warn("%s is overriding a different token saved in your config file.", res.EnvVar)
+				r.Warn(i18n.C.AuthStatusOverriding, res.EnvVar)
 			}
 
 			return login.SaveToken(res.Token)

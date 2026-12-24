@@ -2,6 +2,7 @@ package cpe
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/output"
@@ -17,8 +18,8 @@ func Command() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "cpe <scheme>",
-		Short:   "Offline CPE lookup",
-		Long:    "Search offline package data via CPE schemes",
+		Short:   i18n.C.OfflineCpeShort,
+		Long:    i18n.C.OfflineCpeLong,
 		Example: "vulncheck offline cpe \"pkg:hackage/aeson@0.3.2.8\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -40,7 +41,7 @@ func Command() *cobra.Command {
 			}
 
 			if !indexAvailable {
-				return fmt.Errorf("index cpecve is required to proceed")
+				return fmt.Errorf(i18n.C.OfflineIndexRequired, "cpecve")
 			}
 
 			results, stats, err := db.CPESearch("cpecve", *cpe)
@@ -56,8 +57,8 @@ func Command() *cobra.Command {
 				return r.JSON(cves)
 			}
 
-			r.Stat("Results found/filtered", fmt.Sprintf("%d/%d", len(results), len(cves)))
-			r.Stat("Search duration", fmt.Sprintf("%.2f seconds", stats.Duration.Seconds()))
+			r.Stat(i18n.C.StatResultsFiltered, fmt.Sprintf("%d/%d", len(results), len(cves)))
+			r.Stat(i18n.C.StatSearchDuration, fmt.Sprintf(i18n.C.StatSeconds, stats.Duration.Seconds()))
 
 			if !statsOnly {
 				return r.JSON(cves)
@@ -65,6 +66,6 @@ func Command() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&statsOnly, "stats", "s", false, "Output stats only")
+	cmd.Flags().BoolVarP(&statsOnly, "stats", "s", false, i18n.C.OfflineCpeFlagStats)
 	return cmd
 }

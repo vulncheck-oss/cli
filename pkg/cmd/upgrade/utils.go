@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"io"
 	"net/http"
 	"os"
@@ -160,7 +161,7 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 	}()
 
 	// Download file
-	fmt.Printf("📥 Downloading %s...\n", filename)
+	fmt.Printf(i18n.C.UpgradeDownloading, filename)
 	resp, err := httpClient.Get(downloadURL)
 	if err != nil {
 		return err
@@ -191,7 +192,7 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		return err
 	}
 
-	fmt.Printf("📦 Extracting %s...\n", filename)
+	fmt.Printf(i18n.C.UpgradeExtracting, filename)
 	binaryPath, err := extractArchive(tempFile, tempDir)
 	if err != nil {
 		return err
@@ -206,10 +207,10 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		return fmt.Errorf("failed to create backup: %v", err)
 	}
 
-	fmt.Printf("💾 Created backup at %s\n", backupPath)
+	fmt.Printf(i18n.C.UpgradeBackupCreated, backupPath)
 
 	// Replace current binary
-	fmt.Printf("🔧 Installing new binary...\n")
+	fmt.Print(i18n.C.UpgradeInstalling)
 
 	if runtime.GOOS == "windows" {
 		// On Windows, use the atomic rename approach since file locking is different
@@ -241,7 +242,7 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		}
 
 		// The script will handle the replacement and this process will exit
-		fmt.Printf("✅ Upgrade process initiated. The binary will be replaced momentarily.\n")
+		fmt.Print(i18n.C.UpgradeInitiated)
 		os.Exit(0)
 	}
 

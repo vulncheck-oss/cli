@@ -26,7 +26,7 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 		return "", err
 	}
 	if response == nil {
-		return "", errs.Validation("advisory feed '%s' does not exist", feed)
+		return "", errs.Validation(i18n.C.FeedNotFound, feed)
 	}
 
 	var names []string
@@ -42,7 +42,7 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 
 	suggestions := utils.SuggestFor(feed, names)
 	if len(suggestions) == 0 {
-		return "", errs.Validation("advisory feed '%s' does not exist", feed)
+		return "", errs.Validation(i18n.C.FeedNotFound, feed)
 	}
 
 	if !interactive {
@@ -50,7 +50,7 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 		for _, s := range suggestions[1:] {
 			joined += ", " + s
 		}
-		return "", errs.Validation("advisory feed '%s' does not exist; did you mean: %s", feed, joined)
+		return "", errs.Validation(i18n.C.FeedNotFoundSuggest, feed, joined)
 	}
 
 	options := make([]huh.Option[string], len(suggestions))
@@ -62,13 +62,13 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title(fmt.Sprintf("advisory feed '%s' does not exist. Did you mean one of these?", feed)).
+				Title(fmt.Sprintf(i18n.C.FeedNotFoundPrompt, feed)).
 				Options(options...).
 				Value(&selected),
 		),
 	)
 	if err := form.Run(); err != nil || selected == "" {
-		return "", errs.Validation("advisory feed '%s' does not exist", feed)
+		return "", errs.Validation(i18n.C.FeedNotFound, feed)
 	}
 
 	return selected, nil
@@ -190,11 +190,11 @@ func advisoryCommand() *cobra.Command {
 			// on the list endpoint -- so the checksum and expiry are what there
 			// is to report. Corpus is named because the same feed name also
 			// addresses a v3 index backup holding different data.
-			r.Stat("Feed", backup.Feed)
-			r.Stat("Corpus", advisoryCorpus)
-			r.Stat("Format", advisoryFormat)
+			r.Stat(i18n.C.StatFeed, backup.Feed)
+			r.Stat(i18n.C.StatCorpus, advisoryCorpus)
+			r.Stat(i18n.C.StatFormat, advisoryFormat)
 			r.Stat("SHA256", backup.SHA256)
-			r.Stat("Expires", backup.URLExpires)
+			r.Stat(i18n.C.StatExpires, backup.URLExpires)
 			r.Stat("URL", backup.URL)
 			return nil
 		},

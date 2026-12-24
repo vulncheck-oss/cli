@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/vulncheck-oss/cli/internal/output"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
@@ -55,7 +56,7 @@ type commandInfo struct {
 type flagInfo struct {
 	Name       string `json:"name"`
 	Shorthand  string `json:"shorthand,omitempty"`
-	Type       string `json:"type"`             // "bool", "string", "int", "stringSlice", etc.
+	Type       string `json:"type"` // "bool", "string", "int", "stringSlice", etc.
 	Default    string `json:"default,omitempty"`
 	Usage      string `json:"usage,omitempty"`
 	Deprecated string `json:"deprecated,omitempty"`
@@ -68,7 +69,7 @@ type flagInfo struct {
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "commands",
-		Short: "Print the command tree as JSON for agent / skill capability discovery",
+		Short: i18n.C.CommandsShort,
 		// Deliberately visible in the top-level help listing — this is a
 		// first-class discoverability surface, and hiding it defeats the
 		// point of shipping a capability probe.

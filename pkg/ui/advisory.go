@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"strconv"
 	"strings"
 
@@ -64,12 +65,12 @@ func AdvisoryFeeds(feeds []sdk.AdvisoryFeedMeta, backups []sdk.AdvisoryBackupMet
 // AdvisoryFeedsList prints the feeds as a table. With full (view=full) it adds
 // the Description column.
 func AdvisoryFeedsList(rows []AdvisoryFeedRow, withBackups, full bool) error {
-	headers := []string{"Name", "Title"}
+	headers := []string{i18n.C.ColName, i18n.C.ColTitle}
 	if full {
-		headers = append(headers, "Description")
+		headers = append(headers, i18n.C.ColDescription)
 	}
 	if withBackups {
-		headers = append(headers, "Backup", "Written")
+		headers = append(headers, i18n.C.ColBackup, i18n.C.ColWritten)
 	}
 
 	t := ltable.New().
@@ -96,7 +97,7 @@ func AdvisoryList(records []sdk.AdvisoryRecordView) error {
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Feed", "CVE", "Title", "CVSS", "Affected", "Refs", "Updated").Width(TermWidth())
+		Headers(i18n.C.ColFeed, "CVE", i18n.C.ColTitle, "CVSS", i18n.C.ColAffected, i18n.C.ColRefs, i18n.C.ColUpdated).Width(TermWidth())
 
 	for _, r := range records {
 		t.Row(r.Feed, r.CveID, r.Title, r.CVSS, strconv.Itoa(r.Affected), strconv.Itoa(r.References), r.Updated)
@@ -112,20 +113,20 @@ func yesNo(value *bool) string {
 	case value == nil:
 		return ""
 	case *value:
-		return "yes"
+		return i18n.C.CellYes
 	default:
-		return "no"
+		return i18n.C.CellNo
 	}
 }
 
 // AdvisoryBackupsList prints the v4 backups (GET /v4/backup) as a table. With
 // full (view=full) it adds the Description column.
 func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta, full bool) error {
-	headers := []string{"Feed", "Title"}
+	headers := []string{i18n.C.ColFeed, i18n.C.ColTitle}
 	if full {
-		headers = append(headers, "Description")
+		headers = append(headers, i18n.C.ColDescription)
 	}
-	headers = append(headers, "Available", "Written")
+	headers = append(headers, i18n.C.ColAvailable, i18n.C.ColWritten)
 
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
@@ -133,9 +134,9 @@ func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta, full bool) error {
 		Headers(headers...).Width(TermWidth())
 
 	for _, b := range backups {
-		available := "no"
+		available := i18n.C.CellNo
 		if b.Available {
-			available = "yes"
+			available = i18n.C.CellYes
 		}
 		cells := []string{b.Name, b.Title}
 		if full {
@@ -154,9 +155,9 @@ func AdvisoryBackupsList(backups []sdk.AdvisoryBackupMeta, full bool) error {
 // for every row, so it spends a third of the terminal width restating the name.
 // --json still carries it. With full (view=full) it adds the Description column.
 func BackupsList(backups []sdk.BackupsMeta, full bool) error {
-	headers := []string{"Name", "Title"}
+	headers := []string{i18n.C.ColName, i18n.C.ColTitle}
 	if full {
-		headers = append(headers, "Description")
+		headers = append(headers, i18n.C.ColDescription)
 	}
 
 	t := ltable.New().

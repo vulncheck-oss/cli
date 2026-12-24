@@ -7,7 +7,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
 
-func init() { i18n.Init() }
+func init() { i18n.Set(i18n.Default) }
 
 // v4 backups sit under `backup` so that everything bulk-download-shaped is
 // discoverable in one place, and are named for the corpus rather than the API

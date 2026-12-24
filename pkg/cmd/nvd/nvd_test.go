@@ -20,7 +20,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 )
 
-func init() { i18n.Init() }
+func init() { i18n.Set(i18n.Default) }
 
 func TestCommandStructure(t *testing.T) {
 	cmd := Command()

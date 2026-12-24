@@ -3,6 +3,7 @@ package token
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"text/tabwriter"
@@ -44,8 +45,8 @@ type tokenCreateEnvelope struct {
 	// Token is populated in stdout JSON only when the caller passes
 	// --allow-token-on-stdout. Otherwise it is empty and the actual
 	// secret is written to stderr on a line of its own.
-	Token           string `json:"token,omitempty"`
-	TokenOnStderr   bool   `json:"token_on_stderr,omitempty"`
+	Token         string `json:"token,omitempty"`
+	TokenOnStderr bool   `json:"token_on_stderr,omitempty"`
 }
 
 func Create() *cobra.Command {
@@ -88,7 +89,7 @@ func Create() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&allowTokenOnStdout, "allow-token-on-stdout", false,
-		"Include the newly-created token in the stdout JSON. Off by default: the token is written to stderr on its own line, so `> file.json` capture never contains the secret.")
+		i18n.C.TokenFlagAllowStdout)
 	return cmd
 }
 
@@ -120,9 +121,9 @@ func Remove() *cobra.Command {
 
 func List() *cobra.Command {
 	var (
-		limit  int
-		page   int
-		fetch  bool // --all
+		limit int
+		page  int
+		fetch bool // --all
 	)
 
 	cmd := &cobra.Command{
@@ -146,9 +147,9 @@ func List() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().IntVar(&limit, "limit", 0, "Page size; 0 uses the server default")
-	cmd.Flags().IntVar(&page, "page", 0, "1-based page number; 0 starts at the first page")
-	cmd.Flags().BoolVar(&fetch, "all", false, "Auto-paginate through every page and emit one combined list")
+	cmd.Flags().IntVar(&limit, "limit", 0, i18n.C.TokenFlagLimit)
+	cmd.Flags().IntVar(&page, "page", 0, i18n.C.TokenFlagPage)
+	cmd.Flags().BoolVar(&fetch, "all", false, i18n.C.TokenFlagAll)
 
 	return cmd
 }
@@ -202,7 +203,7 @@ func Browse() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			r := output.FromCmd(cmd)
 			if !r.Interactive() {
-				return errs.Validation("token browse requires an interactive terminal; use `vulncheck token list --json` instead")
+				return errs.Validation("%s", i18n.C.TokenBrowseNeedsTTY)
 			}
 
 			for {
@@ -235,7 +236,7 @@ func Browse() *cobra.Command {
 						return err
 					}
 				} else {
-					return fmt.Errorf("selected token not found")
+					return errors.New(i18n.C.TokenNotFound)
 				}
 			}
 		},
@@ -250,7 +251,7 @@ func BrowseCreate(ctx context.Context) error {
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
-				Title("Enter a label for the new token").
+				Title(i18n.C.TokenLabelPrompt).
 				Value(&label),
 		),
 	)
@@ -281,13 +282,13 @@ func BrowseCreate(ctx context.Context) error {
 
 	content := fmt.Sprintf(
 		"%s\n\n%s\n\n%s",
-		"Token created",
-		"Your new token (copy it now, it won't be shown again):",
+		i18n.C.TokenCreated,
+		i18n.C.TokenCopyNow,
 		tokenStyle.Render(response.Data.Token),
 	)
 
 	fmt.Println(boxStyle.Render(content))
-	fmt.Println("\nPress Enter to continue...")
+	fmt.Println("\n" + i18n.C.PressEnter)
 	_, _ = fmt.Scanln()
 
 	return nil
@@ -313,18 +314,18 @@ func BrowseActions(ctx context.Context, token sdk.TokenData, tokens []sdk.TokenD
 
 	content := fmt.Sprintf(
 		"%s\n\n%s\t%s\n%s\t%s\n%s\t%s\n%s\t%s",
-		titleStyle.Render("Token Details"),
+		titleStyle.Render(i18n.C.TokenDetails),
 		labelStyle.Render("ID:"),
 		valueStyle.Render(token.ID),
-		labelStyle.Render("Source:"),
+		labelStyle.Render(i18n.C.LabelSource),
 		valueStyle.Render(token.GetSourceLabel()),
-		labelStyle.Render("Location:"),
+		labelStyle.Render(i18n.C.LabelLocation),
 		valueStyle.Render(token.GetLocationString()),
-		labelStyle.Render("Last Activity:"),
+		labelStyle.Render(i18n.C.LabelLastActivity),
 		valueStyle.Render(token.GetHumanUpdatedAt()),
 	)
 
-	labels := []string{"ID:", "Source:", "Location:", "Last Activity:"}
+	labels := []string{"ID:", i18n.C.LabelSource, i18n.C.LabelLocation, i18n.C.LabelLastActivity}
 	maxLabelWidth := 0
 	for _, label := range labels {
 		if len(label) > maxLabelWidth {
@@ -350,11 +351,11 @@ func BrowseActions(ctx context.Context, token sdk.TokenData, tokens []sdk.TokenD
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title("Choose an action").
+				Title(i18n.C.TokenChooseAction).
 				Options(
-					huh.NewOption("Go back to token list", "back"),
-					huh.NewOption("Delete token", "delete"),
-					huh.NewOption("Quit", "quit"),
+					huh.NewOption(i18n.C.TokenActionBack, "back"),
+					huh.NewOption(i18n.C.TokenActionDelete, "delete"),
+					huh.NewOption(i18n.C.TokenActionQuit, "quit"),
 				).
 				Value(&action),
 		),
@@ -385,7 +386,7 @@ func BrowseActions(ctx context.Context, token sdk.TokenData, tokens []sdk.TokenD
 		os.Exit(0)
 		return nil
 	default:
-		return fmt.Errorf("invalid action")
+		return errors.New(i18n.C.TokenInvalidAction)
 	}
 }
 
@@ -395,8 +396,8 @@ func BrowseActionConfirm(tokenID string) (bool, error) {
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
-				Title(fmt.Sprintf("Are you sure you want to delete token %s?", tokenID)).
-				Description("This action cannot be undone.").
+				Title(fmt.Sprintf(i18n.C.TokenDeleteConfirm, tokenID)).
+				Description(i18n.C.TokenDeleteIrreversible).
 				Value(&confirmed),
 		),
 	)

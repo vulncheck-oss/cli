@@ -3,6 +3,7 @@ package errs
 import (
 	"context"
 	"errors"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"net"
 	"net/url"
 
@@ -30,12 +31,12 @@ func Classify(err error) *Error {
 	// Cancellation (SIGINT / parent context). Highest priority because
 	// downstream HTTP errors often wrap it.
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return Wrap(KindCancelled, err, "cancelled")
+		return Wrap(KindCancelled, err, "%s", i18n.C.ErrCancelled)
 	}
 
 	// SDK sentinel for 401.
 	if errors.Is(err, sdk.ErrorUnauthorized) {
-		return AuthInvalid(err, "unauthorized: token is missing or invalid")
+		return AuthInvalid(err, i18n.C.ErrUnauthorizedToken)
 	}
 
 	// SDK structured HTTP error.
@@ -53,7 +54,7 @@ func Classify(err error) *Error {
 	// Network-layer failures.
 	var netOp *net.OpError
 	if errors.As(err, &netOp) {
-		return Wrap(KindNetwork, err, "network error: %s", err.Error())
+		return Wrap(KindNetwork, err, i18n.C.ErrNetwork, err.Error())
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
@@ -64,11 +65,11 @@ func Classify(err error) *Error {
 			inner.cause = err
 			return inner
 		}
-		return Wrap(KindNetwork, err, "request failed: %s", err.Error())
+		return Wrap(KindNetwork, err, i18n.C.ErrRequestFailed, err.Error())
 	}
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
-		return Wrap(KindNetwork, err, "dns lookup failed: %s", dnsErr.Error())
+		return Wrap(KindNetwork, err, i18n.C.ErrDNS, dnsErr.Error())
 	}
 
 	// Fall through: surface as an internal error so the exit code is 1.
@@ -115,15 +116,15 @@ func defaultMessageFor(r sdk.ReqError) string {
 	}
 	switch r.StatusCode {
 	case 401:
-		return "unauthorized: token is missing or invalid"
+		return i18n.C.ErrUnauthorizedToken
 	case 402:
-		return "payment required: this endpoint is not included in your subscription"
+		return i18n.C.ErrPaymentRequired
 	case 403:
-		return "forbidden: token lacks permission for this resource"
+		return i18n.C.ErrForbidden
 	case 404:
-		return "not found"
+		return i18n.C.ErrNotFound
 	case 429:
-		return "rate limit exceeded; please retry later"
+		return i18n.C.ErrRateLimited
 	default:
 		return r.Error()
 	}

@@ -27,17 +27,17 @@ func CmdToken(cmd *cobra.Command, args []string) error {
 
 	input := huh.
 		NewInput().
-		Title("Enter your authentication token").
+		Title(i18n.C.LoginTokenPrompt).
 		EchoMode(huh.EchoModePassword).
 		Placeholder("vulncheck_******************").
 		Value(&token)
 
 	if err := input.Run(); err != nil {
-		return ui.Error("Token verification failed: %v", err)
+		return ui.Error(i18n.C.LoginTokenVerifyFailed, err)
 	}
 
 	if !config.ValidToken(token) {
-		return ui.Error("Invalid token specified")
+		return ui.Error(i18n.C.LoginTokenInvalid)
 	}
 
 	return login.SaveToken(token)

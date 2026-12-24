@@ -36,7 +36,7 @@ func Command() *cobra.Command {
 	cmd.AddCommand(StatusCommand())
 	cmd.AddCommand(LatestCommand())
 
-	cmd.Flags().StringVarP(&version, "version", "v", "", "Upgrade to a specific version (e.g., 1.0.0)")
+	cmd.Flags().StringVarP(&version, "version", "v", "", i18n.C.UpgradeFlagVersion)
 
 	session.DisableAuthCheck(cmd)
 
@@ -51,15 +51,15 @@ func runUpgradeToVersion(targetVersion string) error {
 	// Fetch the specific release
 	release, err := getSpecificRelease(targetVersion)
 	if err != nil {
-		return fmt.Errorf("failed to fetch release for version %s: %v", targetVersion, err)
+		return fmt.Errorf(i18n.C.UpgradeFetchVersionFailed, targetVersion, err)
 	}
 
-	fmt.Printf("🔄 Upgrading from %s to %s...\n", currentVersion, targetVersion)
+	fmt.Printf(i18n.C.UpgradeFromTo, currentVersion, targetVersion)
 
 	// Determine platform-specific assets
 	assetName, err := utils.GetPlatformAssetName(targetVersion)
 	if err != nil {
-		return fmt.Errorf("failed to determine platform asset: %v", err)
+		return fmt.Errorf(i18n.C.UpgradePlatformAssetFailed, err)
 	}
 
 	var downloadURL string
@@ -71,15 +71,15 @@ func runUpgradeToVersion(targetVersion string) error {
 	}
 
 	if downloadURL == "" {
-		return fmt.Errorf("asset %s not found in release %s", assetName, release.TagName)
+		return fmt.Errorf(i18n.C.UpgradeAssetNotFound, assetName, release.TagName)
 	}
 
 	if err := downloadAndInstall(downloadURL, assetName, currentVersion); err != nil {
-		return fmt.Errorf("failed to download and install: %v", err)
+		return fmt.Errorf(i18n.C.UpgradeInstallFailed, err)
 	}
 
-	fmt.Printf("✅ Successfully upgraded to version %s!\n", targetVersion)
-	fmt.Printf("🔗 Changelog: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n", targetVersion)
+	fmt.Printf(i18n.C.UpgradeSuccess, targetVersion)
+	fmt.Printf(i18n.C.UpgradeChangelog, targetVersion)
 
 	return nil
 }

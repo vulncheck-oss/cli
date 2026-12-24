@@ -34,7 +34,7 @@ func Command() *cobra.Command {
 				return ui.Error(i18n.C.TagErrorTagNameRequired)
 			case len(inputs) > 1 || fromFile != "":
 				if !r.IsJSON() {
-					return errs.Validation("batch tag lookups require --json output")
+					return errs.Validation(i18n.C.BatchRequiresJSON, "tag")
 				}
 				client := session.ConnectWithContext(cmd.Context(), config.Token())
 				out := make([]batch.Result, 0, len(inputs))
@@ -61,7 +61,7 @@ func Command() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&fromFile, "from-file", "", "Read tag names from a file, one per line")
+	cmd.Flags().StringVar(&fromFile, "from-file", "", i18n.C.FlagFromFileTag)
 
 	return cmd
 }

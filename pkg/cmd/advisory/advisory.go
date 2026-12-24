@@ -49,30 +49,30 @@ type queryOptions struct {
 }
 
 func (o *queryOptions) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&o.feed, "feed", "", "Filter by advisory feed name (see 'vulncheck advisory feeds')")
-	cmd.Flags().StringVar(&o.cve, "cve", "", "Filter by CVE ID, e.g. CVE-2019-12255")
-	cmd.Flags().StringVar(&o.vendor, "vendor", "", "Filter by vendor name")
-	cmd.Flags().StringVar(&o.product, "product", "", "Filter by product name")
-	cmd.Flags().StringVar(&o.platform, "platform", "", "Filter by OS or platform")
-	cmd.Flags().StringVar(&o.version, "version", "", "Filter by product version (semver aware)")
-	cmd.Flags().StringVar(&o.cpe, "cpe", "", "Filter by CPE")
-	cmd.Flags().StringVar(&o.purl, "purl", "", "Filter by package URL")
-	cmd.Flags().StringVar(&o.packageName, "package-name", "", "Filter by package name")
-	cmd.Flags().StringVar(&o.referenceURL, "reference-url", "", "Filter by reference URL")
-	cmd.Flags().StringVar(&o.referenceTag, "reference-tag", "", "Filter by reference tag")
-	cmd.Flags().StringVar(&o.descriptionLang, "description-lang", "", "Filter by description language")
-	cmd.Flags().StringVar(&o.updatedAfter, "updated-after", "", "Updated after an RFC3339 date or date-math, e.g. now-30d")
-	cmd.Flags().StringVar(&o.updatedBefore, "updated-before", "", "Updated before an RFC3339 date or date-math")
+	cmd.Flags().StringVar(&o.feed, "feed", "", i18n.C.AdvisoryFlagFeed)
+	cmd.Flags().StringVar(&o.cve, "cve", "", i18n.C.AdvisoryFlagCve)
+	cmd.Flags().StringVar(&o.vendor, "vendor", "", i18n.C.AdvisoryFlagVendor)
+	cmd.Flags().StringVar(&o.product, "product", "", i18n.C.AdvisoryFlagProduct)
+	cmd.Flags().StringVar(&o.platform, "platform", "", i18n.C.AdvisoryFlagPlatform)
+	cmd.Flags().StringVar(&o.version, "version", "", i18n.C.AdvisoryFlagVersion)
+	cmd.Flags().StringVar(&o.cpe, "cpe", "", i18n.C.AdvisoryFlagCpe)
+	cmd.Flags().StringVar(&o.purl, "purl", "", i18n.C.AdvisoryFlagPurl)
+	cmd.Flags().StringVar(&o.packageName, "package-name", "", i18n.C.AdvisoryFlagPackageName)
+	cmd.Flags().StringVar(&o.referenceURL, "reference-url", "", i18n.C.AdvisoryFlagReferenceURL)
+	cmd.Flags().StringVar(&o.referenceTag, "reference-tag", "", i18n.C.AdvisoryFlagReferenceTag)
+	cmd.Flags().StringVar(&o.descriptionLang, "description-lang", "", i18n.C.AdvisoryFlagDescriptionLang)
+	cmd.Flags().StringVar(&o.updatedAfter, "updated-after", "", i18n.C.AdvisoryFlagUpdatedAfter)
+	cmd.Flags().StringVar(&o.updatedBefore, "updated-before", "", i18n.C.AdvisoryFlagUpdatedBefore)
 	cmd.Flags().IntVar(&o.limit, "limit", 0,
-		fmt.Sprintf("Records per page (max %d, default %d); ignored by --all", sdk.MaxAdvisoryLimit, sdk.DefaultAdvisoryLimit))
-	cmd.Flags().IntVar(&o.page, "page", 0, "Page number; page x limit may not exceed 10000")
+		fmt.Sprintf(i18n.C.AdvisoryFlagLimit, sdk.MaxAdvisoryLimit, sdk.DefaultAdvisoryLimit))
+	cmd.Flags().IntVar(&o.page, "page", 0, i18n.C.AdvisoryFlagPage)
 	cmd.Flags().StringVar(&o.cursor, "cursor", "",
-		"Continue from a next_cursor value emitted by --full; the only way past the result window without --all")
+		i18n.C.AdvisoryFlagCursor)
 	cmd.Flags().BoolVar(&o.startCursor, "start-cursor", false,
-		"Begin cursor pagination, so --full reports a next_cursor to continue from")
+		i18n.C.AdvisoryFlagStartCursor)
 	cmd.Flags().BoolVar(&o.all, "all", false,
-		fmt.Sprintf("Auto-paginate via cursor at the maximum page size (%d) and emit every matching record; cannot be combined with --page", sdk.MaxAdvisoryLimit))
-	cmd.Flags().BoolVarP(&o.full, "full", "f", false, "Output the full response envelope, including _meta")
+		fmt.Sprintf(i18n.C.AdvisoryFlagAll, sdk.MaxAdvisoryLimit))
+	cmd.Flags().BoolVarP(&o.full, "full", "f", false, i18n.C.AdvisoryFlagFull)
 }
 
 func (o *queryOptions) params() sdk.AdvisoryQueryParameters {
@@ -103,14 +103,14 @@ func (o *queryOptions) params() sdk.AdvisoryQueryParameters {
 func (o *queryOptions) validate() error {
 	params := o.params()
 	if o.all && o.page > 0 {
-		return errs.Validation("--all cannot be combined with --page; --all pages through everything via cursor")
+		return errs.Validation("%s", i18n.C.AdvisoryAllWithPage)
 	}
 	if o.all && (o.cursor != "" || o.startCursor) {
-		return errs.Validation("--all cannot be combined with --cursor or --start-cursor; it drives cursor pagination itself")
+		return errs.Validation("%s", i18n.C.AdvisoryAllWithCursor)
 	}
 	if o.all && o.limit > 0 && o.limit != sdk.MaxAdvisoryLimit {
 		return errs.Validation(
-			"--all cannot be combined with --limit %d; it always walks at the maximum page size of %d",
+			i18n.C.AdvisoryAllWithLimit,
 			o.limit, sdk.MaxAdvisoryLimit)
 	}
 	if o.all {
@@ -241,13 +241,13 @@ func List() *cobra.Command {
 				// everything, so echoing its limit here would just restate
 				// the record count.
 				if opts.all {
-					r.Stat("Pages walked", fmt.Sprintf("%d", pages))
-					r.Stat("Page size", fmt.Sprintf("%d", sdk.MaxAdvisoryLimit))
+					r.Stat(i18n.C.StatPagesWalked, fmt.Sprintf("%d", pages))
+					r.Stat(i18n.C.StatPageSize, fmt.Sprintf("%d", sdk.MaxAdvisoryLimit))
 				} else {
-					r.Stat("Page", fmt.Sprintf("%d of %d", response.Meta.Page, response.Meta.Pages))
-					r.Stat("Limit", fmt.Sprintf("%d", response.Meta.Limit))
+					r.Stat(i18n.C.StatPage, fmt.Sprintf(i18n.C.StatPageOf, response.Meta.Page, response.Meta.Pages))
+					r.Stat(i18n.C.StatLimit, fmt.Sprintf("%d", response.Meta.Limit))
 					if response.Meta.NextCursor != "" {
-						r.Stat("Next cursor", response.Meta.NextCursor)
+						r.Stat(i18n.C.StatNextCursor, response.Meta.NextCursor)
 					}
 				}
 			}
@@ -383,11 +383,11 @@ func checkFeed(ctx context.Context, client *sdk.Client, feed string, interactive
 
 	suggestions := utils.SuggestFor(feed, names)
 	if len(suggestions) == 0 {
-		return "", errs.Validation("advisory feed '%s' does not exist", feed)
+		return "", errs.Validation(i18n.C.FeedNotFound, feed)
 	}
 
 	if !interactive {
-		return "", errs.Validation("advisory feed '%s' does not exist; did you mean: %s",
+		return "", errs.Validation(i18n.C.FeedNotFoundSuggest,
 			feed, strings.Join(suggestions, ", "))
 	}
 
@@ -400,13 +400,13 @@ func checkFeed(ctx context.Context, client *sdk.Client, feed string, interactive
 	form := huh.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title(fmt.Sprintf("advisory feed '%s' does not exist. Did you mean one of these?", feed)).
+				Title(fmt.Sprintf(i18n.C.FeedNotFoundPrompt, feed)).
 				Options(options...).
 				Value(&selected),
 		),
 	)
 	if err := form.Run(); err != nil || selected == "" {
-		return "", errs.Validation("advisory feed '%s' does not exist", feed)
+		return "", errs.Validation(i18n.C.FeedNotFound, feed)
 	}
 
 	return selected, nil

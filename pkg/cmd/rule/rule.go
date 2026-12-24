@@ -41,7 +41,7 @@ func Command() *cobra.Command {
 			}
 
 			if opts.Table {
-				return ui.SingleColumnResults(rulesList, "Results")
+				return ui.SingleColumnResults(rulesList, i18n.C.RuleResults)
 			}
 
 			r.Println(response)
@@ -49,7 +49,7 @@ func Command() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVarP(&opts.Table, "table", "t", false, "Output as Table")
+	cmd.Flags().BoolVarP(&opts.Table, "table", "t", false, i18n.C.RuleFlagTable)
 
 	return cmd
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"os"
 	"strings"
 
@@ -89,8 +90,8 @@ func IndicesRows(indices []sdk.IndicesMeta, search string) []table.Row {
 
 func IndicesBrowse(indices []sdk.IndicesMeta, search string) (string, error) {
 	columns := []table.Column{
-		{Title: "Name", Width: 20},
-		{Title: "Title", Width: TermWidth() - 52},
+		{Title: i18n.C.ColName, Width: 20},
+		{Title: i18n.C.ColTitle, Width: TermWidth() - 52},
 		{Title: "URL", Width: 20},
 	}
 
@@ -155,9 +156,9 @@ func newTableModel(columns []table.Column, rows []table.Row, createEntry bool) t
 func TokensBrowse(tokens []sdk.TokenData) (string, error) {
 	columns := []table.Column{
 		{Title: "ID", Width: 10},
-		{Title: "Source", Width: 30},
-		{Title: "Location", Width: TermWidth() - 67},
-		{Title: "Last Activity", Width: 15},
+		{Title: i18n.C.ColSource, Width: 30},
+		{Title: i18n.C.ColLocation, Width: TermWidth() - 67},
+		{Title: i18n.C.ColLastActivity, Width: 15},
 	}
 
 	rows := TokensRows(tokens)
@@ -184,7 +185,7 @@ func TokensList(tokens []sdk.TokenData) error {
 	t := ltable.New().
 		Border(lipgloss.NormalBorder()).
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("ID", "Source", "Location", "Last Activity").Width(TermWidth())
+		Headers("ID", i18n.C.ColSource, i18n.C.ColLocation, i18n.C.ColLastActivity).Width(TermWidth())
 
 	for _, token := range tokens {
 		t.Row(token.ID, token.GetSourceLabel(), token.GetLocationString(), token.GetHumanUpdatedAt())
@@ -197,9 +198,9 @@ func TokensList(tokens []sdk.TokenData) error {
 // IndicesList prints the indices as a table. With full (view=full) it adds
 // the Description column.
 func IndicesList(indices []sdk.IndicesMeta, search string, full bool) error {
-	headers := []string{"Name", "Title", "Href"}
+	headers := []string{i18n.C.ColName, i18n.C.ColTitle, "Href"}
 	if full {
-		headers = []string{"Name", "Title", "Description", "Href"}
+		headers = []string{i18n.C.ColName, i18n.C.ColTitle, i18n.C.ColDescription, "Href"}
 	}
 
 	t := ltable.New().
@@ -235,7 +236,7 @@ func TermHeight() int {
 func CpeMeta(cpe sdk.CpeMeta) error {
 	t := ltable.New().
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Part", "Vendor", "Product", "Version", "Update", "Edition").
+		Headers(i18n.C.ColPart, i18n.C.ColVendor, i18n.C.ColProduct, i18n.C.ColVersion, i18n.C.ColUpdate, i18n.C.ColEdition).
 		Row(cpe.Part, cpe.Vendor, cpe.Product, cpe.Version, cpe.Update, cpe.Edition).Width(TermWidth())
 	fmt.Println(t)
 	return nil
@@ -244,7 +245,7 @@ func CpeMeta(cpe sdk.CpeMeta) error {
 func PurlMeta(purl sdk.PurlMeta) error {
 	t := ltable.New().
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Type", "Namespace", "Name", "Version", "Qualifiers", "Subpath").
+		Headers(i18n.C.ColType, i18n.C.ColNamespace, i18n.C.ColName, i18n.C.ColVersion, i18n.C.ColQualifiers, i18n.C.ColSubpath).
 		Row(purl.Type, purl.Namespace, purl.Name, purl.Version, strings.Join(purl.Qualifiers, ","), purl.Subpath).
 		Width(TermWidth())
 	fmt.Println(t)
@@ -255,7 +256,7 @@ func PurlInstance(purl packageurl.PackageURL) error {
 	qualifiers := make([]string, 0, len(purl.Qualifiers))
 	t := ltable.New().
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Type", "Namespace", "Name", "Version", "Qualifiers", "Subpath").
+		Headers(i18n.C.ColType, i18n.C.ColNamespace, i18n.C.ColName, i18n.C.ColVersion, i18n.C.ColQualifiers, i18n.C.ColSubpath).
 		Row(purl.Type, purl.Namespace, purl.Name, purl.Version, strings.Join(qualifiers, ","), purl.Subpath).
 		Width(TermWidth())
 	fmt.Println(t)
@@ -265,7 +266,7 @@ func PurlInstance(purl packageurl.PackageURL) error {
 func PurlVulns(vulns []sdk.PurlVulnerability) error {
 	t := ltable.New().
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Detection", "Fixed Version").
+		Headers(i18n.C.ColDetection, i18n.C.ColFixedVersion).
 		Width(TermWidth())
 
 	for _, vuln := range vulns {
@@ -281,9 +282,9 @@ func ScanResults(results []models.ScanResultVulnerabilities, hideScores bool) er
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab")))
 
 	if hideScores {
-		t = t.Headers("CVE", "Name", "Version", "Fixed")
+		t = t.Headers("CVE", i18n.C.ColName, i18n.C.ColVersion, i18n.C.ColFixed)
 	} else {
-		t = t.Headers("CVE", "Name", "Version", "VulnCheck KEV", "CVSS Base", "CVSS Temporal", "Fixed")
+		t = t.Headers("CVE", i18n.C.ColName, i18n.C.ColVersion, "VulnCheck KEV", i18n.C.ColCVSSBase, i18n.C.ColCVSSTemporal, i18n.C.ColFixed)
 	}
 
 	t = t.Width(TermWidth())
@@ -307,7 +308,7 @@ func ScanResults(results []models.ScanResultVulnerabilities, hideScores bool) er
 func CacheResults(results []cache.IndexInfo) error {
 	t := ltable.New().
 		BorderStyle(lipgloss.NewStyle().Foreground(lipgloss.Color("#6667ab"))).
-		Headers("Index", "Last Sync", "Size").
+		Headers(i18n.C.ColIndex, i18n.C.ColLastSync, i18n.C.ColSize).
 		Width(TermWidth())
 
 	for _, result := range results {

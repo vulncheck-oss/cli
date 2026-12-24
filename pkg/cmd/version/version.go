@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/vulncheck-oss/cli/internal/build"
 	"github.com/vulncheck-oss/cli/internal/output"
+	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
@@ -17,14 +18,10 @@ type versionInfo struct {
 	ChangelogURL  string `json:"changelog_url"`
 }
 
-// Short describes the version output; the root command's --version flag
-// reuses it.
-const Short = "Show the current version, build date, and changelog URL"
-
 func Command() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "version",
-		Short: Short,
+		Short: i18n.C.VersionShort,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return Run(cmd)
 		},

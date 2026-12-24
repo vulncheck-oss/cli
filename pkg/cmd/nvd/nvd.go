@@ -45,16 +45,22 @@ type endpoint struct {
 }
 
 // The paging parameters every endpoint takes. /source/2.0 takes no cursor.
-var (
-	resultsPerPage = param{"resultsPerPage", "results-per-page", number, "Results per page (the endpoint's maximum is also its default)"}
-	startIndex     = param{"startIndex", "start-index", number, "Zero-based offset of the first result"}
-	cursor         = param{"cursor", "cursor", text, `Cursor paging: pass "" for the first page, then each response's nextCursor (see --full)`}
-)
+func resultsPerPage() param {
+	return param{"resultsPerPage", "results-per-page", number, i18n.C.NvdFlagResultsPerPage}
+}
+
+func startIndex() param {
+	return param{"startIndex", "start-index", number, i18n.C.NvdFlagStartIndex}
+}
+
+func cursor() param {
+	return param{"cursor", "cursor", text, i18n.C.NvdFlagCursor}
+}
 
 func lastModParams() []param {
 	return []param{
-		{"lastModStartDate", "last-mod-start-date", text, "Last modified on or after, ISO-8601. Requires --last-mod-end-date"},
-		{"lastModEndDate", "last-mod-end-date", text, "Last modified on or before, ISO-8601. Requires --last-mod-start-date"},
+		{"lastModStartDate", "last-mod-start-date", text, i18n.C.NvdFlagLastModStart},
+		{"lastModEndDate", "last-mod-end-date", text, i18n.C.NvdFlagLastModEnd},
 	}
 }
 
@@ -66,25 +72,25 @@ func endpoints() []endpoint {
 			path:    sdk.NvdCvesPath,
 			dataKey: "vulnerabilities",
 			params: append(append([]param{
-				{"cveId", "cve-id", text, "A single CVE ID, e.g. CVE-2021-44228"},
-				{"cveIds", "cve-ids", text, "Comma-separated CVE IDs"},
-				{"cpeName", "cpe-name", text, "A complete CPE 2.3 name; CVEs whose configurations match it"},
-				{"isVulnerable", "is-vulnerable", flag, "Only CVEs where --cpe-name is marked vulnerable"},
-				{"virtualMatchString", "virtual-match-string", text, "A CPE 2.3 name or prefix matched against configuration criteria"},
-				{"versionStart", "version-start", text, "Lower version bound; requires --virtual-match-string and --version-start-type"},
-				{"versionStartType", "version-start-type", text, "including or excluding"},
-				{"versionEnd", "version-end", text, "Upper version bound; requires --virtual-match-string and --version-end-type"},
-				{"versionEndType", "version-end-type", text, "including or excluding"},
-				{"vulnStatuses", "vuln-statuses", text, "Comma-separated vulnStatus values, e.g. Analyzed,Modified"},
-				{"cveTag", "cve-tag", text, "disputed, unsupported-when-assigned or exclusively-hosted-service"},
-				{"noRejected", "no-rejected", flag, "Exclude rejected CVEs"},
-				{"hasKev", "has-kev", flag, "Only CVEs in the CISA KEV catalog"},
-				{"vcVulnerableCPEs", "vc-vulnerable-cpes", flag, "Include VulnCheck's flat vcVulnerableCPEs list on each record"},
-				{"pubStartDate", "pub-start-date", text, "Published on or after, ISO-8601. Requires --pub-end-date"},
-				{"pubEndDate", "pub-end-date", text, "Published on or before, ISO-8601. Requires --pub-start-date"},
+				{"cveId", "cve-id", text, i18n.C.NvdFlagCveID},
+				{"cveIds", "cve-ids", text, i18n.C.NvdFlagCveIDs},
+				{"cpeName", "cpe-name", text, i18n.C.NvdFlagCpeName},
+				{"isVulnerable", "is-vulnerable", flag, i18n.C.NvdFlagIsVulnerable},
+				{"virtualMatchString", "virtual-match-string", text, i18n.C.NvdFlagVirtualMatch},
+				{"versionStart", "version-start", text, i18n.C.NvdFlagVersionStart},
+				{"versionStartType", "version-start-type", text, i18n.C.NvdFlagBoundType},
+				{"versionEnd", "version-end", text, i18n.C.NvdFlagVersionEnd},
+				{"versionEndType", "version-end-type", text, i18n.C.NvdFlagBoundType},
+				{"vulnStatuses", "vuln-statuses", text, i18n.C.NvdFlagVulnStatuses},
+				{"cveTag", "cve-tag", text, i18n.C.NvdFlagCveTag},
+				{"noRejected", "no-rejected", flag, i18n.C.NvdFlagNoRejected},
+				{"hasKev", "has-kev", flag, i18n.C.NvdFlagHasKev},
+				{"vcVulnerableCPEs", "vc-vulnerable-cpes", flag, i18n.C.NvdFlagVcVulnerableCPEs},
+				{"pubStartDate", "pub-start-date", text, i18n.C.NvdFlagPubStart},
+				{"pubEndDate", "pub-end-date", text, i18n.C.NvdFlagPubEnd},
 			}, lastModParams()...),
-				param{"sourceIdentifier", "source-identifier", text, "Only CVEs from this source, e.g. cve@mitre.org"},
-				resultsPerPage, startIndex, cursor,
+				param{"sourceIdentifier", "source-identifier", text, i18n.C.NvdFlagSourceIdentifier},
+				resultsPerPage(), startIndex(), cursor(),
 			),
 		},
 		{
@@ -93,11 +99,11 @@ func endpoints() []endpoint {
 			path:    sdk.NvdCveHistoryPath,
 			dataKey: "cveChanges",
 			params: []param{
-				{"cveId", "cve-id", text, "Only changes to this CVE"},
-				{"eventName", "event-name", text, `Only changes of this type, e.g. "CVE Modified"`},
-				{"changeStartDate", "change-start-date", text, "Changed on or after, ISO-8601. Requires --change-end-date"},
-				{"changeEndDate", "change-end-date", text, "Changed on or before, ISO-8601. Requires --change-start-date"},
-				resultsPerPage, startIndex, cursor,
+				{"cveId", "cve-id", text, i18n.C.NvdFlagHistoryCveID},
+				{"eventName", "event-name", text, i18n.C.NvdFlagEventName},
+				{"changeStartDate", "change-start-date", text, i18n.C.NvdFlagChangeStart},
+				{"changeEndDate", "change-end-date", text, i18n.C.NvdFlagChangeEnd},
+				resultsPerPage(), startIndex(), cursor(),
 			},
 		},
 		{
@@ -106,11 +112,11 @@ func endpoints() []endpoint {
 			path:    sdk.NvdCpesPath,
 			dataKey: "products",
 			params: append(append([]param{
-				{"cpeNameId", "cpe-name-id", text, "A single dictionary entry by its NVD UUID"},
-				{"cpeMatchString", "cpe-match-string", text, "A CPE 2.3 name or prefix, e.g. cpe:2.3:a:apache:log4j"},
-				{"matchCriteriaId", "match-criteria-id", text, "The CPE names this match criteria UUID resolves to"},
+				{"cpeNameId", "cpe-name-id", text, i18n.C.NvdFlagCpeNameID},
+				{"cpeMatchString", "cpe-match-string", text, i18n.C.NvdFlagCpeMatchString},
+				{"matchCriteriaId", "match-criteria-id", text, i18n.C.NvdFlagMatchCriteriaCpes},
 			}, lastModParams()...),
-				resultsPerPage, startIndex, cursor,
+				resultsPerPage(), startIndex(), cursor(),
 			),
 		},
 		{
@@ -119,10 +125,10 @@ func endpoints() []endpoint {
 			path:    sdk.NvdCpeMatchPath,
 			dataKey: "matchStrings",
 			params: append(append([]param{
-				{"cveId", "cve-id", text, "The match criteria in this CVE's configurations"},
-				{"matchCriteriaId", "match-criteria-id", text, "A single match criteria by its NVD UUID"},
+				{"cveId", "cve-id", text, i18n.C.NvdFlagCpeMatchCveID},
+				{"matchCriteriaId", "match-criteria-id", text, i18n.C.NvdFlagMatchCriteriaID},
 			}, lastModParams()...),
-				resultsPerPage, startIndex, cursor,
+				resultsPerPage(), startIndex(), cursor(),
 			),
 		},
 		{
@@ -131,9 +137,9 @@ func endpoints() []endpoint {
 			path:    sdk.NvdSourcePath,
 			dataKey: "sources",
 			params: append(append([]param{
-				{"sourceIdentifier", "source-identifier", text, "Only the source with this identifier, e.g. cve@mitre.org"},
+				{"sourceIdentifier", "source-identifier", text, i18n.C.NvdFlagSourceOnly},
 			}, lastModParams()...),
-				resultsPerPage, startIndex,
+				resultsPerPage(), startIndex(),
 			),
 		},
 	}
