@@ -72,6 +72,12 @@ type ReqError struct {
 
 var ErrorUnauthorized = fmt.Errorf("unauthorized")
 
+// errNoResponse is returned when a successful status carried a body that held
+// no JSON document at all, as from a captive portal or an intercepting proxy.
+// Callers read fields straight off the response, so handing them nil would
+// crash the CLI instead of reporting the problem.
+var errNoResponse = fmt.Errorf("the API returned an empty or unreadable response")
+
 func Connect(url string, token string) *Client {
 	return &Client{Url: url, Token: token}
 }

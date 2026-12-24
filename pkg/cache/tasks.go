@@ -64,6 +64,9 @@ func taskDownload(ctx context.Context, index string, filename string) taskin.Tas
 	}
 }
 
+// maxErrorBody caps how much of a failed download's response body is read.
+const maxErrorBody = 4096
+
 // downloadBackup saves url to filename, reporting progress as a percentage,
 // and returns its size. It verifies the download against expectedSum, a hex
 // sha256, unless that is empty, as from an API that predates checksums. A
@@ -74,15 +77,20 @@ func downloadBackup(ctx context.Context, url, filename, expectedSum string, prog
 	if err != nil {
 		return 0, fmt.Errorf("failed to build download request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := sdk.DownloadClient().Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get URL: %w", err)
+		// The transport error embeds the pre-signed URL; keep its signature
+		// out of logs.
+		return 0, fmt.Errorf("failed to get URL: %s", strings.ReplaceAll(err.Error(), url, sdk.RedactURL(url)))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return 0, fmt.Errorf("S3 request failed with status %d: %s", resp.StatusCode, string(body))
+		// An error body is a short XML or JSON document; cap it so a
+		// misbehaving peer cannot fill memory, and drop control characters
+		// so it cannot write escape sequences to the terminal.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+		return 0, fmt.Errorf("S3 request failed with status %d: %s", resp.StatusCode, utils.Printable(string(body)))
 	}
 
 	size := resp.ContentLength
@@ -196,9 +204,11 @@ func taskDB(index string, configDir string, filePath string, lastUpdated string,
 			}
 			// Older CLIs extracted the backup here, and a failed sync could leave
 			// it behind.
-			indexDir := filepath.Join(configDir, index)
-			if err := os.RemoveAll(indexDir); err != nil {
-				return fmt.Errorf("failed to remove temporary directory %s: %w", indexDir, err)
+			if safeIndexName(index) {
+				indexDir := filepath.Join(configDir, index)
+				if err := os.RemoveAll(indexDir); err != nil {
+					return fmt.Errorf("failed to remove temporary directory %s: %w", indexDir, err)
+				}
 			}
 
 			t.Title = fmt.Sprintf("Cataloged %s (Size: %s, Time: %s)", index, utils.GetSizeHuman(uint64(size)), eta.TotalTimeFormatted())

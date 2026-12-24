@@ -151,7 +151,11 @@ func Command() *cobra.Command {
 			if opts.All {
 				combined := append([]json.RawMessage{}, response.GetData()...)
 				cursor := response.Meta.NextCursor
-				for cursor != "" {
+				// Cursors already followed, so a server that cycles through
+				// several of them ends the walk instead of looping forever.
+				seenCursors := map[string]bool{}
+				for cursor != "" && !seenCursors[cursor] {
+					seenCursors[cursor] = true
 					params := queryParameters
 					params.Cursor = cursor
 					params.StartCursor = false

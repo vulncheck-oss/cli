@@ -25,12 +25,19 @@ type BackupResponse struct {
 
 // https://docs.vulncheck.com/api/backup
 func (c *Client) GetIndexBackup(index string) (responseJSON *BackupResponse, err error) {
-	resp, err := c.Request("GET", "/v3/backup/"+index)
+	segment, err := PathSegment("index", index)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Request("GET", "/v3/backup/"+segment)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 	return responseJSON, nil
 }
 

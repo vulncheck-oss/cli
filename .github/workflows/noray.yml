@@ -6,6 +6,9 @@ on:
   pull_request:
     paths: [go.mod]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest

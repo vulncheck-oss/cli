@@ -56,6 +56,9 @@ func (c *Client) GetMe() (responseJSON *UserResponse, err error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 	return responseJSON, nil
 }
 

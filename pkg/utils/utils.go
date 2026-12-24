@@ -198,3 +198,56 @@ func GetPlatformAssetName(version string) (string, error) {
 
 	return fmt.Sprintf("vulncheck_%s_%s_%s.%s", version, os, arch, ext), nil
 }
+
+// Printable drops control characters from s, keeping newlines and tabs. Use it
+// on text that came from outside the CLI (an SBOM, a scanned repository, a
+// server's error body) before writing it to a terminal: escape sequences in
+// such text can otherwise recolour, overwrite or hide what the user is shown.
+// It also drops the bidirectional overrides, which reorder text on screen.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20, r >= 0x7f && r <= 0x9f:
+			return -1
+		case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069:
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// WriteFileNoFollow writes data to filename like os.WriteFile, except that it
+// will not write through a symbolic link to another file. Output files are
+// often written inside a directory someone else controls, such as a checked
+// out repository, where a link planted under the expected name would redirect
+// the write onto any file the user can modify. The link itself is replaced.
+// Links to devices and pipes such as /dev/stdout are still followed.
+func WriteFileNoFollow(filename string, data []byte, perm os.FileMode) error {
+	if err := unlinkFileSymlink(filename); err != nil {
+		return err
+	}
+	return os.WriteFile(filename, data, perm)
+}
+
+// CreateNoFollow is os.Create with the same rule as WriteFileNoFollow.
+func CreateNoFollow(filename string) (*os.File, error) {
+	if err := unlinkFileSymlink(filename); err != nil {
+		return nil, err
+	}
+	return os.Create(filename)
+}
+
+// unlinkFileSymlink removes filename if it is a symbolic link that leads to a
+// regular file, a directory or nowhere.
+func unlinkFileSymlink(filename string) error {
+	info, err := os.Lstat(filename)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return nil
+	}
+	if target, err := os.Stat(filename); err == nil && !target.Mode().IsRegular() && !target.IsDir() {
+		return nil
+	}
+	return os.Remove(filename)
+}

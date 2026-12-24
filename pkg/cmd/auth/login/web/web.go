@@ -51,13 +51,7 @@ func CmdWeb(cmd *cobra.Command, args []string) error {
 			return
 		}
 
-		_, err := inquiry.ListenForHash()
-		if err != nil {
-			errorResponse = err
-			return
-		}
-
-		tkn, err := inquiry.ListenForToken()
+		tkn, err := inquiry.ListenForLogin()
 		if err != nil {
 			errorResponse = err
 			return

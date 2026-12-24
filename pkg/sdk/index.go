@@ -198,6 +198,9 @@ func (c *Client) GetIndex(index string, queryParameters ...IndexQueryParameters)
 	c.Values = &url.Values{}
 	setIndexQueryParameters(*c.Values, queryParameters...)
 
+	if err := checkPathSegment("index", index); err != nil {
+		return nil, err
+	}
 	resp, err := c.Request("GET", "/v3/index/"+url.QueryEscape(index))
 	if err != nil {
 		return nil, err
@@ -205,6 +208,9 @@ func (c *Client) GetIndex(index string, queryParameters ...IndexQueryParameters)
 	defer func() { _ = resp.Body.Close() }()
 
 	_ = json.NewDecoder(LimitedBody(resp.Body)).Decode(&responseJSON)
+	if responseJSON == nil {
+		return nil, errNoResponse
+	}
 	return responseJSON, nil
 }
 

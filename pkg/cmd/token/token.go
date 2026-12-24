@@ -157,6 +157,9 @@ func List() *cobra.Command {
 // fetchTokens consolidates the single-page / all-pages paths so the RunE
 // stays small. When --all is set it loops until TotalPages, otherwise it
 // fetches a single page.
+// maxTokenPages bounds --all. Far above any real account's token count.
+const maxTokenPages = 10000
+
 func fetchTokens(client *sdk.Client, limit, page int, all bool) ([]sdk.TokenData, error) {
 	if !all {
 		resp, err := client.GetTokens(sdk.TokenListParams{Limit: limit, Page: page})
@@ -171,7 +174,9 @@ func fetchTokens(client *sdk.Client, limit, page int, all bool) ([]sdk.TokenData
 	if cur <= 0 {
 		cur = 1
 	}
-	for {
+	// The server says how many pages there are; maxTokenPages stops a wrong
+	// or hostile count from keeping this loop going indefinitely.
+	for fetched := 0; fetched < maxTokenPages; fetched++ {
 		resp, err := client.GetTokens(sdk.TokenListParams{Limit: limit, Page: cur})
 		if err != nil {
 			return nil, err

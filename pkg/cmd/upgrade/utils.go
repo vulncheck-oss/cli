@@ -107,12 +107,15 @@ func getSpecificRelease(version string) (*Release, error) {
 func canWriteToBinaryDir(binaryPath string) error {
 	binaryDir := filepath.Dir(binaryPath)
 
-	// Check if we can create a temporary file in the directory
-	tempFile := filepath.Join(binaryDir, ".vulncheck-upgrade-test")
-	f, err := os.Create(tempFile)
+	// Check if we can create a temporary file in the directory. CreateTemp
+	// picks an unused name and refuses to open an existing one, so a link
+	// planted under a predictable name cannot make an upgrade run with sudo
+	// truncate some other file.
+	f, err := os.CreateTemp(binaryDir, ".vulncheck-upgrade-test-*")
 	if err != nil {
 		return err
 	}
+	tempFile := f.Name()
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {
 			fmt.Fprintf(os.Stderr, "Warning: failed to close temp file: %v\n", closeErr)
@@ -191,9 +194,12 @@ func downloadAndInstall(downloadURL, filename, expectedSHA256, currentVersion st
 	}()
 
 	hash := sha256.New()
-	_, err = io.Copy(io.MultiWriter(out, hash), resp.Body)
+	written, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(resp.Body, maxArchiveBytes+1))
 	if err != nil {
 		return err
+	}
+	if written > maxArchiveBytes {
+		return fmt.Errorf("%s is larger than any release archive (%d bytes); refusing to continue", filename, maxArchiveBytes)
 	}
 
 	if got := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(got, expectedSHA256) {
@@ -381,8 +387,7 @@ func extractZip(zipPath, destDir, binaryName string) (string, error) {
 			}
 		}()
 
-		_, err = io.Copy(outFile, rc)
-		if err != nil {
+		if err := copyCapped(outFile, rc); err != nil {
 			return "", err
 		}
 
@@ -436,8 +441,7 @@ func extractTarGz(tarPath, destDir, binaryName string) (string, error) {
 				}
 			}()
 
-			_, err = io.Copy(outFile, tr)
-			if err != nil {
+			if err := copyCapped(outFile, tr); err != nil {
 				return "", err
 			}
 
@@ -446,6 +450,23 @@ func extractTarGz(tarPath, destDir, binaryName string) (string, error) {
 	}
 
 	return "", fmt.Errorf("binary %s not found in tar.gz archive", binaryName)
+}
+
+// maxArchiveBytes caps a release archive download and the binary unpacked
+// from it. Releases are tens of megabytes; this only stops a runaway stream
+// or a decompression bomb from filling the disk.
+const maxArchiveBytes = 1 << 30
+
+// copyCapped copies src to dst, failing once it exceeds maxArchiveBytes.
+func copyCapped(dst io.Writer, src io.Reader) error {
+	n, err := io.Copy(dst, io.LimitReader(src, maxArchiveBytes+1))
+	if err != nil {
+		return err
+	}
+	if n > maxArchiveBytes {
+		return fmt.Errorf("archive entry is larger than %d bytes; refusing to unpack it", maxArchiveBytes)
+	}
+	return nil
 }
 
 // maxChecksumManifest caps the checksum manifest download.

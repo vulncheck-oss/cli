@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"github.com/vulncheck-oss/cli/pkg/utils"
 	"os"
 	"os/signal"
 	"syscall"
@@ -277,9 +278,11 @@ func Execute() {
 			},
 		})
 	} else {
-		_, _ = fmt.Fprintln(r.Stderr(), ui.Danger(classified.Message).Error())
+		// The message can carry text from an API error body or a scanned
+		// file; keep its control characters off the terminal.
+		_, _ = fmt.Fprintln(r.Stderr(), ui.Danger(utils.Printable(classified.Message)).Error())
 		if classified.Hint != "" {
-			_, _ = fmt.Fprintf(r.Stderr(), i18n.C.HintLabel, classified.Hint)
+			_, _ = fmt.Fprintf(r.Stderr(), i18n.C.HintLabel, utils.Printable(classified.Hint))
 		}
 	}
 

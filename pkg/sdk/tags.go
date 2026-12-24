@@ -11,6 +11,9 @@ import (
 // consistent with every other SDK method. Response body is size-limited
 // to defeat a malicious/misbehaving upstream returning multi-GB payloads.
 func (c *Client) GetTag(tag string) (string, error) {
+	if err := checkPathSegment("tag", tag); err != nil {
+		return "", err
+	}
 	resp, err := c.ResetQuery().Request("GET", "/v3/tags/"+url.QueryEscape(tag))
 	if err != nil {
 		return "", err
