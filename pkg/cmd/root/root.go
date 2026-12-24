@@ -27,7 +27,7 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/cmd/cpe"
 	"github.com/vulncheck-oss/cli/pkg/cmd/index"
 	"github.com/vulncheck-oss/cli/pkg/cmd/indices"
-	"github.com/vulncheck-oss/cli/pkg/cmd/packages"
+	"github.com/vulncheck-oss/cli/pkg/cmd/packageintel"
 	"github.com/vulncheck-oss/cli/pkg/cmd/pdns"
 	"github.com/vulncheck-oss/cli/pkg/cmd/purl"
 	"github.com/vulncheck-oss/cli/pkg/cmd/rule"
@@ -70,6 +70,13 @@ func NewCmdRoot() *cobra.Command {
 			r := rendererFromCmd(cmd)
 			cmd.SetContext(output.WithContext(cmd.Context(), r))
 
+			// Cobra checks required flags and flag groups after this hook,
+			// and its errors classify as internal. Checking here first makes
+			// them validation errors, exit 2.
+			if err := firstErr(cmd.ValidateRequiredFlags(), cmd.ValidateFlagGroups()); err != nil {
+				return ui.FlagErrorWrap(err)
+			}
+
 			// The root command itself only prints help or the version, so
 			// it never needs a token.
 			if cmd.HasParent() && session.IsAuthCheckEnabled(cmd) && cmd.Parent().Name() != "completion" && !session.CheckAuth() {
@@ -95,6 +102,10 @@ func NewCmdRoot() *cobra.Command {
 
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
+	// A flag that does not parse is a validation error, exit 2.
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return ui.FlagErrorWrap(err)
+	})
 
 	cmd.PersistentFlags().BoolP("help", "h", false, i18n.C.FlagHelp)
 	cmd.PersistentFlags().Bool("json", false, i18n.C.FlagJSON)
@@ -121,7 +132,7 @@ func NewCmdRoot() *cobra.Command {
 	cmd.AddCommand(backup.Command())
 	cmd.AddCommand(cpe.Command())
 	cmd.AddCommand(purl.Command())
-	cmd.AddCommand(packages.Command())
+	cmd.AddCommand(packageintel.Command())
 	cmd.AddCommand(scan.Command())
 	cmd.AddCommand(rule.Command())
 	cmd.AddCommand(tag.Command())
@@ -131,6 +142,16 @@ func NewCmdRoot() *cobra.Command {
 	localizeUsage(cmd)
 
 	return cmd
+}
+
+// firstErr is the first non-nil error.
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // rendererFromCmd resolves the Renderer to use for a given command

@@ -57,25 +57,8 @@ func runUpgradeToVersion(targetVersion string) error {
 	fmt.Printf(i18n.C.UpgradeFromTo, currentVersion, targetVersion)
 
 	// Determine platform-specific assets
-	assetName, err := utils.GetPlatformAssetName(targetVersion)
-	if err != nil {
-		return fmt.Errorf(i18n.C.UpgradePlatformAssetFailed, err)
-	}
-
-	var downloadURL string
-	for _, asset := range release.Assets {
-		if asset.Name == assetName {
-			downloadURL = asset.BrowserDownloadURL
-			break
-		}
-	}
-
-	if downloadURL == "" {
-		return fmt.Errorf(i18n.C.UpgradeAssetNotFound, assetName, release.TagName)
-	}
-
-	if err := downloadAndInstall(downloadURL, assetName, currentVersion); err != nil {
-		return fmt.Errorf(i18n.C.UpgradeInstallFailed, err)
+	if err := installRelease(release, targetVersion, currentVersion); err != nil {
+		return err
 	}
 
 	fmt.Printf(i18n.C.UpgradeSuccess, targetVersion)

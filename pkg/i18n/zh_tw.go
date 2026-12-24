@@ -141,9 +141,8 @@ var ZhTw = Copy{
 	NvdNextCursor:       "下一頁：--cursor %s",
 	NvdFlagFullResponse: "輸出完整的 NVD 回應，包含 totalResults 與 nextCursor",
 
-	PackagesShort:           "依漏洞查詢套件（api /package-intel/v1）",
-	PackagesAffectedByShort: "列出受 CVE 影響的套件",
-	PackagesAffectedByLong: heredoc.Doc(`
+	PackageIntelVulnerabilityPackagesShort: "列出受 CVE 影響的套件",
+	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		列出 CVE 在各發行版與程式語言生態系中影響的套件。
 
 		每個套件一列，顯示 CVE 對其記載的內容：status、fixed_version、
@@ -153,20 +152,113 @@ var ZhTw = Copy{
 		GET /package-intel/v1/vulnerabilities/{id}/packages。需要 Package
 		Intelligence 權限。
 	`),
-	PackagesFound:            "%d 個套件",
-	PackagesFoundAll:         "%d 個套件，共 %d 頁",
-	PackagesNextCursor:       "下一頁：--cursor %s",
-	PackagesCoverage:         "涵蓋範圍：已涵蓋 %d／%d 個生態系",
-	PackagesNotCovered:       "未涵蓋：%s",
-	PackagesFlagEcosystem:    "僅限這些生態系，以目錄 ID 或別名指定（可重複或以逗號分隔），例如 maven,pypi,debian",
-	PackagesFlagStatus:       "要列出的狀態，以逗號分隔：affected、fixed、not_affected、under_investigation 或 all（預設 affected,under_investigation）",
-	PackagesFlagRelease:      "發行版版本，依 GET /package-intel/v1/ecosystems/{eco} 列出的格式，例如 22.04、9、leap-15.6（僅限發行版；不會比對程式語言的列）",
-	PackagesFlagPerBinary:    "每個二進位套件一列，而非每個原始碼套件一列（僅限發行版；程式語言的列不變）",
-	PackagesFlagLimit:        "每頁列數，1 至 1000（API 預設 100）",
-	PackagesFlagCursor:       "從 next_cursor 值繼續",
-	PackagesFlagAll:          "透過 next_cursor 自動分頁，並輸出單一合併的資料陣列",
-	PackagesFlagFullResponse: "輸出完整的回應封裝，包含 _meta.coverage 與 next_cursor",
-	PackagesHintRoleRequired: "您的權杖沒有 Package Intelligence 權限。",
+	PackageIntelFound:                   "%d 個套件",
+	PackageIntelFoundAll:                "%d 個套件，共 %d 頁",
+	PackageIntelNextCursor:              "下一頁：--cursor %s",
+	PackageIntelCoverage:                "涵蓋範圍：已涵蓋 %d／%d 個生態系",
+	PackageIntelNotCovered:              "未涵蓋：%s",
+	PackageIntelFlagEcosystem:           "僅限這些生態系，以目錄 ID 或別名指定（可重複或以逗號分隔），例如 maven,pypi,debian",
+	PackageIntelFlagStatus:              "要列出的狀態，以逗號分隔：affected、fixed、not_affected、under_investigation 或 all（預設 affected,under_investigation）",
+	PackageIntelFlagRelease:             "發行版版本，依 GET /package-intel/v1/ecosystems/{eco} 列出的格式，例如 22.04、9、leap-15.6（僅限發行版；不會比對程式語言的列）",
+	PackageIntelFlagBinary:              "每個二進位套件一列，而非每個原始碼套件一列（僅限發行版；程式語言的列不變）",
+	PackageIntelFlagLimit:               "每頁列數，1 至 1000（API 預設 100）",
+	PackageIntelFlagCursor:              "從 next_cursor 值繼續",
+	PackageIntelFlagAll:                 "透過 next_cursor 自動分頁，並輸出單一合併的資料陣列",
+	PackageIntelFlagFullResponse:        "輸出完整的回應封裝，包含 _meta.coverage 與 next_cursor",
+	PackageIntelHintRoleRequired:        "您的權杖沒有 Package Intelligence 權限。",
+	PackageIntelShort:                   "Package Intelligence 查詢（api /package-intel/v1）",
+	PackageIntelVulnerabilitiesShort:    "依漏洞查詢 Package Intelligence（api /package-intel/v1/vulnerabilities）",
+	PackageIntelFlagEntitlements:        "您安裝來源的付費通道，以逗號分隔，例如 ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts；其修正會計入 fixed_version",
+	PackageIntelWalkStopped:             "提前停止：API 重複了游標或傳回空白頁面；其餘內容可能缺漏（next_cursor %s）",
+	PackageIntelEcosystemsShort:         "Package Intelligence 目錄（api /package-intel/v1/ecosystems）",
+	PackageIntelEcosystemsListShort:     "列出 Package Intelligence 涵蓋的生態系",
+	PackageIntelEcosystemsGetShort:      "依 ID 或別名顯示單一生態系",
+	PackageIntelEcosystemsPackagesShort: "分頁瀏覽單一生態系已儲存的套件",
+	PackageIntelEcosystemsBackupShort:   "下載單一生態系的資料集",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		將單一生態系的資料集（包含所有分段）下載到 --dir。
+
+		每個分段都會以 API 提供的 sha256 進行檢查；只要有分段不相符，指令就會失敗，
+		且不會變更任何既有檔案。--urls 會輸出已簽署的下載 URL，而不進行下載。
+
+		GET /package-intel/v1/ecosystems/{eco}/backup。需要 Package Intelligence
+		權限。
+	`),
+	PackageIntelPackagesShort:    "依套件查詢 Package Intelligence（api /package-intel/v1/packages）",
+	PackageIntelPackagesGetShort: "依 purl 或成品雜湊查詢單一套件版本",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		依 purl 或成品的檢查碼查詢單一套件版本。以 pkg: 開頭的引數視為 purl，
+		其餘皆視為雜湊。
+
+		結果為空不一定代表沒有問題：當 API 沒有該版本的紀錄時，會表示尚無定論，
+		此指令也會發出警告。預設只列出 affected 與 under_investigation 的漏洞；
+		--status all 會列出所有狀態。
+
+		GET /package-intel/v1/packages。需要 Package Intelligence 權限。
+	`),
+	PackageIntelPackagesBatchShort: "依 purl 或成品雜湊查詢多個套件版本",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		一次查詢多個套件版本，來源可為引數、--from-file 或 stdin，每行一筆。
+		以 pkg: 開頭的輸入視為 purl，其餘皆視為雜湊。每次請求會送出 100 個 purl
+		或 1,000 個雜湊。
+
+		輸出為相符的紀錄；不相符的輸入筆數會輸出到 stderr，--full 則會保留
+		_meta.unmatched。只要有一個 purl 是 API 無法讀取的，或不在涵蓋的生態系內，
+		該次請求就會整個失敗。
+
+		POST /package-intel/v1/packages/batch。需要 Package Intelligence 權限。
+	`),
+	PackageIntelFilesShort:    "依檔案查詢 Package Intelligence（api /package-intel/v1/files）",
+	PackageIntelFilesGetShort: "依雜湊、套件或 CVE 查詢有漏洞的檔案",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		以下列三種方式之一查詢有漏洞的檔案：
+
+		  --hash   包含此檔案的套件版本
+		  --purl   此套件版本中所有有漏洞的檔案
+		  --cve    所有可佐證此 CVE 的檔案，一次一頁
+
+		--cve 搭配 --hash 或 --purl 時，只保留指明該 CVE 的相符項目。
+		--cursor、--limit 與 --all 僅適用於單獨使用 --cve 的情況。
+
+		GET /package-intel/v1/files。需要 Package Intelligence 權限。
+	`),
+	PackageIntelFilesBatchShort:   "查詢多個檔案雜湊，每次請求 1,000 個",
+	PackageIntelStatusShort:       "顯示 Package Intelligence 與各資料集的健康狀態",
+	PackageIntelOpenAPIShort:      "輸出 Package Intelligence 的 OpenAPI 文件",
+	PackageIntelEcosystemsFound:   "%d 個生態系",
+	PackageIntelVersionsFound:     "%d 個套件版本",
+	PackageIntelFilesFound:        "%d 個檔案",
+	PackageIntelFilesFoundAll:     "%d 個檔案，共 %d 頁",
+	PackageIntelMatch:             "相符：%s",
+	PackageIntelUndetermined:      "未確定，不可視為沒有問題：%s",
+	PackageIntelBatchSkipped:      "未送出：%d 個 purl 的類型不在任何生態系的涵蓋範圍內（計為不相符）：%s",
+	PackageIntelBatchUndetermined: "%s：未確定，不可視為沒有問題：%s",
+	PackageIntelBackupDownloaded:  "已將 %d 個檔案下載到 %s；沒有 sha256 的分段未經檢查",
+	PackageIntelUndecided:         "尚無定論（match：%s）：沒有任何紀錄可回答此版本，因此結果為空不代表沒有問題",
+	PackageIntelReputation:        "%[1]s 被 %[3]s 標記為 %[2]s",
+	PackageIntelBatchMatched:      "%[2]d 筆輸入中有 %[1]d 筆相符",
+	PackageIntelBatchUnmatched:    "%d 筆輸入不相符；--full 會將其列在 _meta.unmatched 中",
+	PackageIntelStatusNotOK:       "Package Intelligence 狀態為 %s：%s",
+	PackageIntelBackupInfo:        "%s 備份：%d 個檔案，產生於 %s",
+	PackageIntelBackupFile:        "正在下載 %s",
+	PackageIntelBackupNoSHA256:    "%s：API 未提供 sha256，因此未經檢查",
+	PackageIntelBackupComplete:    "已將 %d 個檔案下載到 %s 並完成檢查",
+	PackageIntelFlagKind:          "僅限此類別：language 或 os",
+	PackageIntelFlagName:          "僅限此名稱的套件",
+	PackageIntelFlagNamespace:     "僅限此命名空間中的套件",
+	PackageIntelFlagBrowseCVE:     "僅限受某個 CVE 影響的套件，例如 CVE-2021-44228",
+	PackageIntelFlagArch:          "發行版架構，例如 amd64, x86_64（僅限發行版）",
+	PackageIntelFlagUpdatedSince:  "僅限自此 RFC 3339 時間以來更新的套件，例如 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "長度無法判別時使用的雜湊演算法：md5、sha1、sha256、sha512 或 blake2b-256",
+	PackageIntelFlagPackageType:   "source 或 binary（僅限發行版）",
+	PackageIntelFlagFromFile:      "從檔案讀取輸入，每行一筆（略過 # 註解與空白行）",
+	PackageIntelFlagHash:          "檔案的 SHA-1、Git blob SHA-1 或 SHA-256",
+	PackageIntelFlagPurl:          "套件版本的 purl",
+	PackageIntelFlagFilesCVE:      "CVE ID，例如 CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "僅限此生態系中的相符項目",
+	PackageIntelFlagTier:          "證據層級，以逗號分隔：fix-commit、distro-patch、version-diff、whole-release 或 all（預設 fix-commit,distro-patch）",
+	PackageIntelFlagDir:           "下載目的地目錄",
+	PackageIntelFlagURLs:          "輸出已簽署的下載 URL，而不進行下載",
 
 	BackupShort: "取得或下載大量封存檔",
 	BackupLong: heredoc.Doc(`
@@ -523,6 +615,7 @@ var ZhTw = Copy{
 	UpgradeSuccess:                "✅ 已成功升級至版本 %s！\n",
 	UpgradeChangelog:              "🔗 變更記錄：https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
 	UpgradeDownloading:            "📥 正在下載 %s...\n",
+	UpgradeChecksumVerified:       "🔒 已驗證 SHA-256 總和檢查碼\n",
 	UpgradeExtracting:             "📦 正在解壓縮 %s...\n",
 	UpgradeBackupCreated:          "💾 已在 %s 建立備份\n",
 	UpgradeInstalling:             "🔧 正在安裝新的執行檔...\n",

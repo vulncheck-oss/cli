@@ -141,9 +141,8 @@ var Es = Copy{
 	NvdNextCursor:       "Página siguiente: --cursor %s",
 	NvdFlagFullResponse: "Mostrar la respuesta completa de NVD, incluidos totalResults y nextCursor",
 
-	PackagesShort:           "Buscar paquetes por vulnerabilidad (api /package-intel/v1)",
-	PackagesAffectedByShort: "Enumerar los paquetes afectados por un CVE",
-	PackagesAffectedByLong: heredoc.Doc(`
+	PackageIntelVulnerabilityPackagesShort: "Enumerar los paquetes afectados por un CVE",
+	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		Enumerar los paquetes a los que afecta un CVE, en distribuciones y ecosistemas de lenguajes.
 
 		Una fila por paquete con lo que el CVE indica para él: status, fixed_version,
@@ -153,20 +152,122 @@ var Es = Copy{
 		GET /package-intel/v1/vulnerabilities/{id}/packages. Requiere el derecho de
 		acceso a Package Intelligence.
 	`),
-	PackagesFound:            "%d paquetes",
-	PackagesFoundAll:         "%d paquetes en %d páginas",
-	PackagesNextCursor:       "Página siguiente: --cursor %s",
-	PackagesCoverage:         "Cobertura: %d de %d ecosistemas cubiertos",
-	PackagesNotCovered:       "Sin cobertura: %s",
-	PackagesFlagEcosystem:    "Solo estos ecosistemas, por id de catálogo o alias (repetible o separados por comas), p. ej. maven,pypi,debian",
-	PackagesFlagStatus:       "Estados que mostrar, separados por comas: affected, fixed, not_affected, under_investigation o all (predeterminado: affected,under_investigation)",
-	PackagesFlagRelease:      "Versión de la distribución tal como la enumera GET /package-intel/v1/ecosystems/{eco}, p. ej. 22.04, 9, leap-15.6 (solo distribuciones; nunca coincide con una fila de lenguaje)",
-	PackagesFlagPerBinary:    "Una fila por paquete binario en lugar de por paquete fuente (solo distribuciones; las filas de lenguajes no cambian)",
-	PackagesFlagLimit:        "Filas por página, de 1 a 1000 (100 de forma predeterminada en la API)",
-	PackagesFlagCursor:       "Continuar desde un valor de next_cursor",
-	PackagesFlagAll:          "Paginar automáticamente mediante next_cursor y emitir un único array data combinado",
-	PackagesFlagFullResponse: "Mostrar la respuesta completa con su envoltorio, incluidos _meta.coverage y next_cursor",
-	PackagesHintRoleRequired: "su token no tiene el derecho de acceso a Package Intelligence.",
+	PackageIntelFound:                   "%d paquetes",
+	PackageIntelFoundAll:                "%d paquetes en %d páginas",
+	PackageIntelNextCursor:              "Página siguiente: --cursor %s",
+	PackageIntelCoverage:                "Cobertura: %d de %d ecosistemas cubiertos",
+	PackageIntelNotCovered:              "Sin cobertura: %s",
+	PackageIntelFlagEcosystem:           "Solo estos ecosistemas, por id de catálogo o alias (repetible o separados por comas), p. ej. maven,pypi,debian",
+	PackageIntelFlagStatus:              "Estados que mostrar, separados por comas: affected, fixed, not_affected, under_investigation o all (predeterminado: affected,under_investigation)",
+	PackageIntelFlagRelease:             "Versión de la distribución tal como la enumera GET /package-intel/v1/ecosystems/{eco}, p. ej. 22.04, 9, leap-15.6 (solo distribuciones; nunca coincide con una fila de lenguaje)",
+	PackageIntelFlagBinary:              "Una fila por paquete binario en lugar de por paquete fuente (solo distribuciones; las filas de lenguajes no cambian)",
+	PackageIntelFlagLimit:               "Filas por página, de 1 a 1000 (100 de forma predeterminada en la API)",
+	PackageIntelFlagCursor:              "Continuar desde un valor de next_cursor",
+	PackageIntelFlagAll:                 "Paginar automáticamente mediante next_cursor y emitir un único array data combinado",
+	PackageIntelFlagFullResponse:        "Mostrar la respuesta completa con su envoltorio, incluidos _meta.coverage y next_cursor",
+	PackageIntelHintRoleRequired:        "su token no tiene el derecho de acceso a Package Intelligence.",
+	PackageIntelShort:                   "Consultas de Package Intelligence (api /package-intel/v1)",
+	PackageIntelVulnerabilitiesShort:    "Package Intelligence por vulnerabilidad (api /package-intel/v1/vulnerabilities)",
+	PackageIntelFlagEntitlements:        "Canales de pago desde los que instala, separados por comas, p. ej. ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts; sus correcciones cuentan para fixed_version",
+	PackageIntelWalkStopped:             "Detenido antes de tiempo: la API repitió un cursor o envió una página vacía; puede faltar el resto (next_cursor %s)",
+	PackageIntelEcosystemsShort:         "Catálogo de Package Intelligence (api /package-intel/v1/ecosystems)",
+	PackageIntelEcosystemsListShort:     "Listar los ecosistemas que cubre Package Intelligence",
+	PackageIntelEcosystemsGetShort:      "Mostrar un ecosistema por id o alias",
+	PackageIntelEcosystemsPackagesShort: "Recorrer por páginas los paquetes almacenados de un ecosistema",
+	PackageIntelEcosystemsBackupShort:   "Descargar el conjunto de datos de un ecosistema",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		Descarga el conjunto de datos de un ecosistema, con todas sus partes, en
+		--dir.
+
+		Cada parte se comprueba con el sha256 que la API indica para ella; una parte
+		que no coincide hace fallar el comando y deja intacto cualquier archivo que ya
+		exista. --urls muestra las URL de descarga firmadas en lugar de descargar.
+
+		GET /package-intel/v1/ecosystems/{eco}/backup. Requiere el derecho de acceso
+		a Package Intelligence.
+	`),
+	PackageIntelPackagesShort:    "Package Intelligence por paquete (api /package-intel/v1/packages)",
+	PackageIntelPackagesGetShort: "Consultar una versión de paquete por purl o hash de artefacto",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		Consulta una versión de paquete por purl o por la suma de comprobación de
+		un artefacto. Un argumento que empieza por pkg: es un purl; cualquier otro es
+		un hash.
+
+		Un resultado vacío no siempre es un resultado limpio: cuando la API no tiene
+		ningún registro de la versión, indica que la respuesta no está decidida y este
+		comando avisa. De forma predeterminada solo se listan las vulnerabilidades
+		affected y under_investigation; --status all lista todos los estados.
+
+		GET /package-intel/v1/packages. Requiere el derecho de acceso a Package
+		Intelligence.
+	`),
+	PackageIntelPackagesBatchShort: "Consultar muchas versiones de paquete por purl o hash de artefacto",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		Consulta muchas versiones de paquete a la vez, a partir de argumentos, de
+		--from-file o de stdin, una por línea. Una entrada que empieza por pkg: es un
+		purl; cualquier otra es un hash. Las entradas se envían de 100 purls o 1000
+		hashes por solicitud.
+
+		La salida son los registros coincidentes; el número de entradas sin
+		coincidencia va a stderr, y --full conserva _meta.unmatched. Un purl que la
+		API no puede leer, o que queda fuera de los ecosistemas cubiertos, hace fallar
+		toda su solicitud.
+
+		POST /package-intel/v1/packages/batch. Requiere el derecho de acceso a
+		Package Intelligence.
+	`),
+	PackageIntelFilesShort:    "Package Intelligence por archivo (api /package-intel/v1/files)",
+	PackageIntelFilesGetShort: "Consultar archivos vulnerables por hash, por paquete o por CVE",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		Consulta archivos vulnerables de una de estas tres formas:
+
+		  --hash   las versiones de paquete que incluyen este archivo
+		  --purl   todos los archivos vulnerables de esta versión de paquete
+		  --cve    todos los archivos que evidencian este CVE, página a página
+
+		--cve junto con --hash o --purl conserva solo las coincidencias que nombran
+		el CVE. --cursor, --limit y --all se aplican solo a --cve.
+
+		GET /package-intel/v1/files. Requiere el derecho de acceso a Package
+		Intelligence.
+	`),
+	PackageIntelFilesBatchShort:   "Consultar muchos hashes de archivo, 1000 por solicitud",
+	PackageIntelStatusShort:       "Mostrar el estado de Package Intelligence y de cada conjunto de datos",
+	PackageIntelOpenAPIShort:      "Mostrar el documento OpenAPI de Package Intelligence",
+	PackageIntelEcosystemsFound:   "%d ecosistemas",
+	PackageIntelVersionsFound:     "%d versiones de paquete",
+	PackageIntelFilesFound:        "%d archivos",
+	PackageIntelFilesFoundAll:     "%d archivos en %d páginas",
+	PackageIntelMatch:             "Coincidencia: %s",
+	PackageIntelUndetermined:      "Sin determinar, nunca limpio: %s",
+	PackageIntelBatchSkipped:      "No enviados, %d purls cuyo tipo no cubre ningún ecosistema (contados como sin coincidencia): %s",
+	PackageIntelBatchUndetermined: "%s: sin determinar, nunca limpio: %s",
+	PackageIntelBackupDownloaded:  "Se descargaron %d archivos en %s; una parte sin sha256 no se comprobó",
+	PackageIntelUndecided:         "Sin decidir (match: %s): ningún registro responde por esta versión, así que un resultado vacío no significa que esté limpia",
+	PackageIntelReputation:        "%[1]s está marcado como %[2]s por %[3]s",
+	PackageIntelBatchMatched:      "%d de %d entradas con coincidencia",
+	PackageIntelBatchUnmatched:    "%d entradas sin coincidencia; --full las lista en _meta.unmatched",
+	PackageIntelStatusNotOK:       "Package Intelligence está %s: %s",
+	PackageIntelBackupInfo:        "Copia de %s: %d archivos, generada el %s",
+	PackageIntelBackupFile:        "Descargando %s",
+	PackageIntelBackupNoSHA256:    "%s: la API no indicó ningún sha256, así que no se comprobó",
+	PackageIntelBackupComplete:    "Se descargaron y comprobaron %d archivos en %s",
+	PackageIntelFlagKind:          "Solo este tipo: language u os",
+	PackageIntelFlagName:          "Solo paquetes con este nombre",
+	PackageIntelFlagNamespace:     "Solo paquetes de este espacio de nombres",
+	PackageIntelFlagBrowseCVE:     "Solo paquetes afectados por un CVE, p. ej. CVE-2021-44228",
+	PackageIntelFlagArch:          "Arquitectura de la distribución, p. ej. amd64, x86_64 (solo distribuciones)",
+	PackageIntelFlagUpdatedSince:  "Solo paquetes actualizados desde este instante RFC 3339, p. ej. 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "Algoritmo de hash cuando la longitud es ambigua: md5, sha1, sha256, sha512 o blake2b-256",
+	PackageIntelFlagPackageType:   "source o binary (solo distribuciones)",
+	PackageIntelFlagFromFile:      "Leer las entradas de un archivo, una por línea (se omiten los comentarios con # y las líneas en blanco)",
+	PackageIntelFlagHash:          "El SHA-1, el SHA-1 de blob de Git o el SHA-256 de un archivo",
+	PackageIntelFlagPurl:          "El purl de una versión de paquete",
+	PackageIntelFlagFilesCVE:      "Un id de CVE, p. ej. CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "Solo coincidencias en este ecosistema",
+	PackageIntelFlagTier:          "Niveles de evidencia, separados por comas: fix-commit, distro-patch, version-diff, whole-release o all (predeterminado fix-commit,distro-patch)",
+	PackageIntelFlagDir:           "Directorio en el que descargar",
+	PackageIntelFlagURLs:          "Mostrar las URL de descarga firmadas en lugar de descargar",
 
 	BackupShort: "Obtener o descargar un archivo masivo de datos",
 	BackupLong: heredoc.Doc(`
@@ -523,6 +624,7 @@ var Es = Copy{
 	UpgradeSuccess:                "✅ ¡Actualizado correctamente a la versión %s!\n",
 	UpgradeChangelog:              "🔗 Registro de cambios: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
 	UpgradeDownloading:            "📥 Descargando %s...\n",
+	UpgradeChecksumVerified:       "🔒 Suma de comprobación SHA-256 verificada\n",
 	UpgradeExtracting:             "📦 Extrayendo %s...\n",
 	UpgradeBackupCreated:          "💾 Copia de seguridad creada en %s\n",
 	UpgradeInstalling:             "🔧 Instalando el nuevo binario...\n",

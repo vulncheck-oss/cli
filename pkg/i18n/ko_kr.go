@@ -141,9 +141,8 @@ var Ko = Copy{
 	NvdNextCursor:       "다음 페이지: --cursor %s",
 	NvdFlagFullResponse: "totalResults와 nextCursor를 포함한 전체 NVD 응답 출력",
 
-	PackagesShort:           "취약점으로 패키지 조회 (api /package-intel/v1)",
-	PackagesAffectedByShort: "CVE의 영향을 받는 패키지 목록",
-	PackagesAffectedByLong: heredoc.Doc(`
+	PackageIntelVulnerabilityPackagesShort: "CVE의 영향을 받는 패키지 목록",
+	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		배포판과 언어 생태계 전반에서 CVE의 영향을 받는 패키지를 나열합니다.
 
 		패키지마다 한 행씩, CVE가 해당 패키지에 대해 명시한 status, fixed_version,
@@ -153,20 +152,116 @@ var Ko = Copy{
 		GET /package-intel/v1/vulnerabilities/{id}/packages. 패키지 인텔리전스
 		권한이 필요합니다.
 	`),
-	PackagesFound:            "패키지 %d개",
-	PackagesFoundAll:         "패키지 %d개 (%d페이지)",
-	PackagesNextCursor:       "다음 페이지: --cursor %s",
-	PackagesCoverage:         "커버리지: 생태계 %[2]d개 중 %[1]d개 지원",
-	PackagesNotCovered:       "미지원: %s",
-	PackagesFlagEcosystem:    "카탈로그 ID 또는 별칭으로 지정한 생태계만 표시 (반복 지정 또는 쉼표로 구분), 예: maven,pypi,debian",
-	PackagesFlagStatus:       "표시할 상태 (쉼표로 구분): affected, fixed, not_affected, under_investigation 또는 all (기본값 affected,under_investigation)",
-	PackagesFlagRelease:      "GET /package-intel/v1/ecosystems/{eco}에 나열된 배포판 릴리스, 예: 22.04, 9, leap-15.6 (배포판 전용, 언어 행과는 일치하지 않음)",
-	PackagesFlagPerBinary:    "소스 패키지 대신 바이너리 패키지마다 한 행씩 표시 (배포판 전용, 언어 행은 변경 없음)",
-	PackagesFlagLimit:        "페이지당 행 수, 1~1000 (API 기본값 100)",
-	PackagesFlagCursor:       "next_cursor 값에서 이어서 조회",
-	PackagesFlagAll:          "next_cursor로 자동 페이지 넘김 후 하나로 합친 data 배열 출력",
-	PackagesFlagFullResponse: "_meta.coverage와 next_cursor를 포함한 전체 응답 엔벨로프 출력",
-	PackagesHintRoleRequired: "토큰에 패키지 인텔리전스 권한이 없습니다.",
+	PackageIntelFound:                   "패키지 %d개",
+	PackageIntelFoundAll:                "패키지 %d개 (%d페이지)",
+	PackageIntelNextCursor:              "다음 페이지: --cursor %s",
+	PackageIntelCoverage:                "커버리지: 생태계 %[2]d개 중 %[1]d개 지원",
+	PackageIntelNotCovered:              "미지원: %s",
+	PackageIntelFlagEcosystem:           "카탈로그 ID 또는 별칭으로 지정한 생태계만 표시 (반복 지정 또는 쉼표로 구분), 예: maven,pypi,debian",
+	PackageIntelFlagStatus:              "표시할 상태 (쉼표로 구분): affected, fixed, not_affected, under_investigation 또는 all (기본값 affected,under_investigation)",
+	PackageIntelFlagRelease:             "GET /package-intel/v1/ecosystems/{eco}에 나열된 배포판 릴리스, 예: 22.04, 9, leap-15.6 (배포판 전용, 언어 행과는 일치하지 않음)",
+	PackageIntelFlagBinary:              "소스 패키지 대신 바이너리 패키지마다 한 행씩 표시 (배포판 전용, 언어 행은 변경 없음)",
+	PackageIntelFlagLimit:               "페이지당 행 수, 1~1000 (API 기본값 100)",
+	PackageIntelFlagCursor:              "next_cursor 값에서 이어서 조회",
+	PackageIntelFlagAll:                 "next_cursor로 자동 페이지 넘김 후 하나로 합친 data 배열 출력",
+	PackageIntelFlagFullResponse:        "_meta.coverage와 next_cursor를 포함한 전체 응답 엔벨로프 출력",
+	PackageIntelHintRoleRequired:        "토큰에 패키지 인텔리전스 권한이 없습니다.",
+	PackageIntelShort:                   "패키지 인텔리전스 조회 (api /package-intel/v1)",
+	PackageIntelVulnerabilitiesShort:    "취약점별 패키지 인텔리전스 (api /package-intel/v1/vulnerabilities)",
+	PackageIntelFlagEntitlements:        "설치에 사용하는 유료 채널(쉼표로 구분), 예: ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts. 해당 채널의 수정 사항이 fixed_version에 반영됩니다",
+	PackageIntelWalkStopped:             "조기 중단: API가 커서를 반복했거나 빈 페이지를 보냈습니다. 나머지가 누락되었을 수 있습니다 (next_cursor %s)",
+	PackageIntelEcosystemsShort:         "패키지 인텔리전스 카탈로그 (api /package-intel/v1/ecosystems)",
+	PackageIntelEcosystemsListShort:     "패키지 인텔리전스가 지원하는 생태계 목록 표시",
+	PackageIntelEcosystemsGetShort:      "ID 또는 별칭으로 생태계 하나 표시",
+	PackageIntelEcosystemsPackagesShort: "한 생태계에 저장된 패키지를 페이지 단위로 조회",
+	PackageIntelEcosystemsBackupShort:   "한 생태계의 데이터셋 다운로드",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		한 생태계의 데이터셋을 모든 파트까지 포함하여 --dir에 다운로드합니다.
+
+		각 파트는 API가 제공하는 sha256과 대조하여 검사합니다. 일치하지 않는 파트가
+		있으면 명령이 실패하며, 이미 있는 파일은 변경되지 않습니다. --urls를 지정하면
+		다운로드하는 대신 서명된 다운로드 URL을 출력합니다.
+
+		GET /package-intel/v1/ecosystems/{eco}/backup. 패키지 인텔리전스 권한이
+		필요합니다.
+	`),
+	PackageIntelPackagesShort:    "패키지별 패키지 인텔리전스 (api /package-intel/v1/packages)",
+	PackageIntelPackagesGetShort: "purl 또는 아티팩트 해시로 패키지 버전 하나 조회",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		purl 또는 아티팩트의 체크섬으로 패키지 버전 하나를 조회합니다. pkg:로
+		시작하는 인수는 purl이고, 그 외에는 해시입니다.
+
+		결과가 비어 있다고 해서 항상 안전한 것은 아닙니다. API에 해당 버전의 레코드가
+		없으면 API는 답이 결정되지 않았다고 알리고, 이 명령은 경고를 표시합니다.
+		기본적으로 affected 및 under_investigation 취약점만 표시하며, --status all은
+		모든 상태를 표시합니다.
+
+		GET /package-intel/v1/packages. 패키지 인텔리전스 권한이 필요합니다.
+	`),
+	PackageIntelPackagesBatchShort: "purl 또는 아티팩트 해시로 여러 패키지 버전 조회",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		인수, --from-file 또는 stdin에서 한 줄에 하나씩 입력받아 여러 패키지
+		버전을 한 번에 조회합니다. pkg:로 시작하는 입력은 purl이고, 그 외에는
+		해시입니다. 입력은 요청당 purl 100개 또는 해시 1,000개씩 전송됩니다.
+
+		출력은 일치한 레코드입니다. 일치하지 않은 입력의 수는 stderr로 출력되며,
+		--full을 지정하면 _meta.unmatched가 유지됩니다. API가 읽을 수 없는 purl이나
+		지원 생태계 밖의 purl이 하나라도 있으면 해당 요청 전체가 실패합니다.
+
+		POST /package-intel/v1/packages/batch. 패키지 인텔리전스 권한이
+		필요합니다.
+	`),
+	PackageIntelFilesShort:    "파일별 패키지 인텔리전스 (api /package-intel/v1/files)",
+	PackageIntelFilesGetShort: "해시, 패키지 또는 CVE로 취약한 파일 조회",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		다음 세 가지 방법 중 하나로 취약한 파일을 조회합니다:
+
+		  --hash   이 파일을 포함하는 패키지 버전
+		  --purl   이 패키지 버전에 있는 모든 취약한 파일
+		  --cve    이 CVE의 근거가 되는 모든 파일(한 페이지씩)
+
+		--cve를 --hash 또는 --purl과 함께 사용하면 해당 CVE를 명시한 일치 항목만
+		남습니다. --cursor, --limit 및 --all은 --cve만 사용할 때 적용됩니다.
+
+		GET /package-intel/v1/files. 패키지 인텔리전스 권한이 필요합니다.
+	`),
+	PackageIntelFilesBatchShort:   "여러 파일 해시 조회 (요청당 1,000개)",
+	PackageIntelStatusShort:       "패키지 인텔리전스와 각 데이터셋의 상태 표시",
+	PackageIntelOpenAPIShort:      "패키지 인텔리전스 OpenAPI 문서 출력",
+	PackageIntelEcosystemsFound:   "생태계 %d개",
+	PackageIntelVersionsFound:     "패키지 버전 %d개",
+	PackageIntelFilesFound:        "파일 %d개",
+	PackageIntelFilesFoundAll:     "파일 %d개 (%d페이지)",
+	PackageIntelMatch:             "일치: %s",
+	PackageIntelUndetermined:      "미확정(안전하다고 볼 수 없음): %s",
+	PackageIntelBatchSkipped:      "전송하지 않음: 어떤 생태계도 지원하지 않는 유형의 purl %d개 (불일치로 집계): %s",
+	PackageIntelBatchUndetermined: "%s: 미확정(안전하다고 볼 수 없음): %s",
+	PackageIntelBackupDownloaded:  "파일 %d개를 %s에 다운로드했습니다. sha256이 없는 파트는 검사하지 않았습니다",
+	PackageIntelUndecided:         "결정되지 않음 (match: %s): 이 버전에 해당하는 레코드가 없으므로, 결과가 비어 있어도 안전하다는 뜻은 아닙니다",
+	PackageIntelReputation:        "%[1]s은(는) %[3]s에 의해 %[2]s(으)로 표시되었습니다",
+	PackageIntelBatchMatched:      "입력 %[2]d개 중 %[1]d개 일치",
+	PackageIntelBatchUnmatched:    "입력 %d개가 일치하지 않습니다. --full을 지정하면 _meta.unmatched에 나열됩니다",
+	PackageIntelStatusNotOK:       "패키지 인텔리전스 상태: %s: %s",
+	PackageIntelBackupInfo:        "%s 백업: 파일 %d개, 생성 시각 %s",
+	PackageIntelBackupFile:        "%s 다운로드 중",
+	PackageIntelBackupNoSHA256:    "%s: API가 sha256을 제공하지 않아 검사하지 않았습니다",
+	PackageIntelBackupComplete:    "파일 %d개를 %s에 다운로드하고 검사했습니다",
+	PackageIntelFlagKind:          "이 종류만: language 또는 os",
+	PackageIntelFlagName:          "이 이름의 패키지만",
+	PackageIntelFlagNamespace:     "이 네임스페이스의 패키지만",
+	PackageIntelFlagBrowseCVE:     "CVE의 영향을 받는 패키지만, 예: CVE-2021-44228",
+	PackageIntelFlagArch:          "배포판 아키텍처, 예: amd64, x86_64 (배포판 전용)",
+	PackageIntelFlagUpdatedSince:  "이 RFC 3339 시각 이후에 업데이트된 패키지만, 예: 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "길이만으로 구분할 수 없을 때의 해시 알고리즘: md5, sha1, sha256, sha512 또는 blake2b-256",
+	PackageIntelFlagPackageType:   "source 또는 binary (배포판 전용)",
+	PackageIntelFlagFromFile:      "파일에서 입력을 한 줄에 하나씩 읽기 (# 주석과 빈 줄은 건너뜀)",
+	PackageIntelFlagHash:          "파일의 SHA-1, Git blob SHA-1 또는 SHA-256",
+	PackageIntelFlagPurl:          "패키지 버전의 purl",
+	PackageIntelFlagFilesCVE:      "CVE ID, 예: CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "이 생태계의 일치 항목만",
+	PackageIntelFlagTier:          "근거 단계(쉼표로 구분): fix-commit, distro-patch, version-diff, whole-release 또는 all (기본값 fix-commit,distro-patch)",
+	PackageIntelFlagDir:           "다운로드할 디렉터리",
+	PackageIntelFlagURLs:          "다운로드하는 대신 서명된 다운로드 URL 출력",
 
 	BackupShort: "대량 아카이브 가져오기 또는 다운로드",
 	BackupLong: heredoc.Doc(`
@@ -523,6 +618,7 @@ var Ko = Copy{
 	UpgradeSuccess:                "✅ 버전 %s(으)로 업그레이드했습니다!\n",
 	UpgradeChangelog:              "🔗 변경 로그: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
 	UpgradeDownloading:            "📥 %s 다운로드 중...\n",
+	UpgradeChecksumVerified:       "🔒 SHA-256 체크섬을 확인했습니다\n",
 	UpgradeExtracting:             "📦 %s 압축 해제 중...\n",
 	UpgradeBackupCreated:          "💾 %s에 백업을 만들었습니다\n",
 	UpgradeInstalling:             "🔧 새 바이너리 설치 중...\n",

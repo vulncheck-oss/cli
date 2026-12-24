@@ -141,9 +141,8 @@ var Ja = Copy{
 	NvdNextCursor:       "次のページ: --cursor %s",
 	NvdFlagFullResponse: "totalResults と nextCursor を含む NVD の完全なレスポンスを出力する",
 
-	PackagesShort:           "脆弱性からパッケージを検索する（api /package-intel/v1）",
-	PackagesAffectedByShort: "CVE の影響を受けるパッケージを一覧表示する",
-	PackagesAffectedByLong: heredoc.Doc(`
+	PackageIntelVulnerabilityPackagesShort: "CVE の影響を受けるパッケージを一覧表示する",
+	PackageIntelVulnerabilityPackagesLong: heredoc.Doc(`
 		ディストリビューションと言語エコシステムをまたいで、CVE の影響を受けるパッケージを一覧表示します。
 
 		パッケージごとに 1 行で、その CVE に関する記載内容（status、fixed_version、
@@ -153,20 +152,120 @@ var Ja = Copy{
 		GET /package-intel/v1/vulnerabilities/{id}/packages。パッケージインテリジェンスの
 		利用権限が必要です。
 	`),
-	PackagesFound:            "%d 個のパッケージ",
-	PackagesFoundAll:         "%d 個のパッケージ（%d ページ）",
-	PackagesNextCursor:       "次のページ: --cursor %s",
-	PackagesCoverage:         "カバレッジ: %[2]d 個中 %[1]d 個のエコシステムに対応",
-	PackagesNotCovered:       "未対応: %s",
-	PackagesFlagEcosystem:    "指定したエコシステムのみ。カタログ ID またはエイリアスで指定（複数回指定またはカンマ区切り）。例: maven,pypi,debian",
-	PackagesFlagStatus:       "表示するステータス（カンマ区切り）: affected、fixed、not_affected、under_investigation、または all（デフォルト: affected,under_investigation）",
-	PackagesFlagRelease:      "GET /package-intel/v1/ecosystems/{eco} に表示されるディストリビューションのリリース。例: 22.04、9、leap-15.6（ディストリビューションのみ。言語の行には一致しません）",
-	PackagesFlagPerBinary:    "ソース パッケージごとではなくバイナリ パッケージごとに 1 行で表示する（ディストリビューションのみ。言語の行は変わりません）",
-	PackagesFlagLimit:        "1 ページあたりの行数。1～1000（API のデフォルトは 100）",
-	PackagesFlagCursor:       "next_cursor の値から続行する",
-	PackagesFlagAll:          "next_cursor で自動的にページングし、結合した 1 つの data 配列を出力する",
-	PackagesFlagFullResponse: "_meta.coverage と next_cursor を含む完全なレスポンス エンベロープを出力する",
-	PackagesHintRoleRequired: "トークンにパッケージインテリジェンスの利用権限がありません。",
+	PackageIntelFound:                   "%d 個のパッケージ",
+	PackageIntelFoundAll:                "%d 個のパッケージ（%d ページ）",
+	PackageIntelNextCursor:              "次のページ: --cursor %s",
+	PackageIntelCoverage:                "カバレッジ: %[2]d 個中 %[1]d 個のエコシステムに対応",
+	PackageIntelNotCovered:              "未対応: %s",
+	PackageIntelFlagEcosystem:           "指定したエコシステムのみ。カタログ ID またはエイリアスで指定（複数回指定またはカンマ区切り）。例: maven,pypi,debian",
+	PackageIntelFlagStatus:              "表示するステータス（カンマ区切り）: affected、fixed、not_affected、under_investigation、または all（デフォルト: affected,under_investigation）",
+	PackageIntelFlagRelease:             "GET /package-intel/v1/ecosystems/{eco} に表示されるディストリビューションのリリース。例: 22.04、9、leap-15.6（ディストリビューションのみ。言語の行には一致しません）",
+	PackageIntelFlagBinary:              "ソース パッケージごとではなくバイナリ パッケージごとに 1 行で表示する（ディストリビューションのみ。言語の行は変わりません）",
+	PackageIntelFlagLimit:               "1 ページあたりの行数。1～1000（API のデフォルトは 100）",
+	PackageIntelFlagCursor:              "next_cursor の値から続行する",
+	PackageIntelFlagAll:                 "next_cursor で自動的にページングし、結合した 1 つの data 配列を出力する",
+	PackageIntelFlagFullResponse:        "_meta.coverage と next_cursor を含む完全なレスポンス エンベロープを出力する",
+	PackageIntelHintRoleRequired:        "トークンにパッケージインテリジェンスの利用権限がありません。",
+	PackageIntelShort:                   "パッケージインテリジェンスの検索（api /package-intel/v1）",
+	PackageIntelVulnerabilitiesShort:    "脆弱性別のパッケージインテリジェンス（api /package-intel/v1/vulnerabilities）",
+	PackageIntelFlagEntitlements:        "インストール元の有償チャネル（カンマ区切り）。例: ubuntu-pro, ubuntu-pro:esm-apps, freexian-elts。これらの修正は fixed_version に反映されます",
+	PackageIntelWalkStopped:             "途中で停止しました: API がカーソルを繰り返したか、空のページを返しました。残りが欠けている可能性があります（next_cursor %s）",
+	PackageIntelEcosystemsShort:         "パッケージインテリジェンスのカタログ（api /package-intel/v1/ecosystems）",
+	PackageIntelEcosystemsListShort:     "パッケージインテリジェンスが対応するエコシステムを一覧表示する",
+	PackageIntelEcosystemsGetShort:      "ID またはエイリアスでエコシステムを 1 つ表示する",
+	PackageIntelEcosystemsPackagesShort: "1 つのエコシステムに保存されているパッケージをページ単位でたどる",
+	PackageIntelEcosystemsBackupShort:   "1 つのエコシステムのデータセットをダウンロードする",
+	PackageIntelEcosystemsBackupLong: heredoc.Doc(`
+		1 つのエコシステムのデータセットを、すべてのパートを含めて --dir に
+		ダウンロードします。
+
+		各パートは API が示す sha256 と照合されます。一致しないパートがあると
+		コマンドは失敗し、すでに存在するファイルは変更されません。--urls を指定すると、
+		ダウンロードする代わりに署名付きダウンロード URL を出力します。
+
+		GET /package-intel/v1/ecosystems/{eco}/backup。パッケージインテリジェンスの
+		利用権限が必要です。
+	`),
+	PackageIntelPackagesShort:    "パッケージ別のパッケージインテリジェンス（api /package-intel/v1/packages）",
+	PackageIntelPackagesGetShort: "purl またはアーティファクトのハッシュでパッケージ バージョンを 1 つ検索する",
+	PackageIntelPackagesGetLong: heredoc.Doc(`
+		purl またはアーティファクトのチェックサムでパッケージ バージョンを 1 つ
+		検索します。pkg: で始まる引数は purl、それ以外はハッシュとして扱います。
+
+		結果が空でも、問題がないとは限りません。API にそのバージョンのレコードが
+		ない場合、API は判定が確定していないと返し、このコマンドは警告を表示します。
+		デフォルトでは affected と under_investigation の脆弱性のみを表示します。
+		--status all ですべてのステータスを表示します。
+
+		GET /package-intel/v1/packages。パッケージインテリジェンスの利用権限が
+		必要です。
+	`),
+	PackageIntelPackagesBatchShort: "purl またはアーティファクトのハッシュで多数のパッケージ バージョンを検索する",
+	PackageIntelPackagesBatchLong: heredoc.Doc(`
+		引数、--from-file、または stdin から 1 行に 1 件ずつ受け取り、多数の
+		パッケージ バージョンをまとめて検索します。pkg: で始まる入力は purl、
+		それ以外はハッシュとして扱います。入力は 1 リクエストあたり purl 100 件
+		またはハッシュ 1,000 件ずつ送信されます。
+
+		出力は一致したレコードです。一致しなかった入力の件数は stderr に出力され、
+		--full を指定すると _meta.unmatched が保持されます。API が読み取れない purl や、
+		対応エコシステム外の purl が 1 件でもあると、そのリクエスト全体が失敗します。
+
+		POST /package-intel/v1/packages/batch。パッケージインテリジェンスの
+		利用権限が必要です。
+	`),
+	PackageIntelFilesShort:    "ファイル別のパッケージインテリジェンス（api /package-intel/v1/files）",
+	PackageIntelFilesGetShort: "ハッシュ、パッケージ、または CVE で脆弱なファイルを検索する",
+	PackageIntelFilesGetLong: heredoc.Doc(`
+		次の 3 つの方法のいずれかで脆弱なファイルを検索します:
+
+		  --hash   このファイルを含むパッケージ バージョン
+		  --purl   このパッケージ バージョンに含まれるすべての脆弱なファイル
+		  --cve    この CVE の根拠となるすべてのファイル（1 ページずつ）
+
+		--cve を --hash または --purl と併用すると、その CVE を示す一致のみが
+		残ります。--cursor、--limit、--all は --cve 単独の場合にのみ適用されます。
+
+		GET /package-intel/v1/files。パッケージインテリジェンスの利用権限が
+		必要です。
+	`),
+	PackageIntelFilesBatchShort:   "多数のファイル ハッシュを検索する（1 リクエストあたり 1,000 件）",
+	PackageIntelStatusShort:       "パッケージインテリジェンスと各データセットの稼働状況を表示する",
+	PackageIntelOpenAPIShort:      "パッケージインテリジェンスの OpenAPI ドキュメントを出力する",
+	PackageIntelEcosystemsFound:   "%d 個のエコシステム",
+	PackageIntelVersionsFound:     "%d 個のパッケージ バージョン",
+	PackageIntelFilesFound:        "%d 個のファイル",
+	PackageIntelFilesFoundAll:     "%d 個のファイル（%d ページ）",
+	PackageIntelMatch:             "一致: %s",
+	PackageIntelUndetermined:      "未確定（問題なしとは見なせません）: %s",
+	PackageIntelBatchSkipped:      "未送信: どのエコシステムも対応していないタイプの purl が %d 件あります（不一致として集計）: %s",
+	PackageIntelBatchUndetermined: "%s: 未確定（問題なしとは見なせません）: %s",
+	PackageIntelBackupDownloaded:  "%d 個のファイルを %s にダウンロードしました。sha256 のないパートは検証されていません",
+	PackageIntelUndecided:         "判定なし（match: %s）: このバージョンに該当するレコードがないため、結果が空でも問題がないことを意味しません",
+	PackageIntelReputation:        "%[1]s は %[3]s によって %[2]s と判定されています",
+	PackageIntelBatchMatched:      "入力 %[2]d 件中 %[1]d 件が一致しました",
+	PackageIntelBatchUnmatched:    "%d 件の入力が一致しませんでした。--full を指定すると _meta.unmatched に一覧表示されます",
+	PackageIntelStatusNotOK:       "パッケージインテリジェンスの状態は %s です: %s",
+	PackageIntelBackupInfo:        "%s のバックアップ: %d 個のファイル、生成日時 %s",
+	PackageIntelBackupFile:        "%s をダウンロードしています",
+	PackageIntelBackupNoSHA256:    "%s: API が sha256 を返さなかったため、検証されていません",
+	PackageIntelBackupComplete:    "%d 個のファイルを %s にダウンロードし、検証しました",
+	PackageIntelFlagKind:          "この種類のみ: language または os",
+	PackageIntelFlagName:          "この名前のパッケージのみ",
+	PackageIntelFlagNamespace:     "この名前空間のパッケージのみ",
+	PackageIntelFlagBrowseCVE:     "CVE の影響を受けるパッケージのみ。例: CVE-2021-44228",
+	PackageIntelFlagArch:          "ディストリビューションのアーキテクチャ。例: amd64, x86_64（ディストリビューションのみ）",
+	PackageIntelFlagUpdatedSince:  "この RFC 3339 形式の日時以降に更新されたパッケージのみ。例: 2026-12-01T00:00:00Z",
+	PackageIntelFlagAlgorithm:     "長さだけでは判別できない場合のハッシュ アルゴリズム: md5、sha1、sha256、sha512、または blake2b-256",
+	PackageIntelFlagPackageType:   "source または binary（ディストリビューションのみ）",
+	PackageIntelFlagFromFile:      "入力をファイルから 1 行に 1 件ずつ読み込む（# コメントと空行は無視）",
+	PackageIntelFlagHash:          "ファイルの SHA-1、Git blob SHA-1、または SHA-256",
+	PackageIntelFlagPurl:          "パッケージ バージョンの purl",
+	PackageIntelFlagFilesCVE:      "CVE ID。例: CVE-2021-44228",
+	PackageIntelFlagFileEcosystem: "このエコシステム内の一致のみ",
+	PackageIntelFlagTier:          "エビデンスの階層（カンマ区切り）: fix-commit、distro-patch、version-diff、whole-release、または all（デフォルトは fix-commit,distro-patch）",
+	PackageIntelFlagDir:           "ダウンロード先のディレクトリ",
+	PackageIntelFlagURLs:          "ダウンロードする代わりに署名付きダウンロード URL を出力する",
 
 	BackupShort: "一括アーカイブを取得またはダウンロードする",
 	BackupLong: heredoc.Doc(`
@@ -523,6 +622,7 @@ var Ja = Copy{
 	UpgradeSuccess:                "✅ バージョン %s にアップグレードしました!\n",
 	UpgradeChangelog:              "🔗 変更履歴: https://github.com/vulncheck-oss/cli/releases/tag/v%s\n",
 	UpgradeDownloading:            "📥 %s をダウンロードしています...\n",
+	UpgradeChecksumVerified:       "🔒 SHA-256 チェックサムを検証しました\n",
 	UpgradeExtracting:             "📦 %s を展開しています...\n",
 	UpgradeBackupCreated:          "💾 バックアップを %s に作成しました\n",
 	UpgradeInstalling:             "🔧 新しいバイナリをインストールしています...\n",

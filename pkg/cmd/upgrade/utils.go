@@ -4,17 +4,20 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/vulncheck-oss/cli/pkg/utils"
 )
 
 func getLatestRelease() (*Release, error) {
@@ -134,7 +137,7 @@ func getPermissionErrorMessage(binaryPath string) string {
 		"Or install vulncheck to a user-writable location such as ~/bin", binaryDir)
 }
 
-func downloadAndInstall(downloadURL, filename, currentVersion string) error {
+func downloadAndInstall(downloadURL, filename, expectedSHA256, currentVersion string) error {
 	currentExe, err := os.Executable()
 	if err != nil {
 		return err
@@ -187,10 +190,16 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		}
 	}()
 
-	_, err = io.Copy(out, resp.Body)
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(out, hash), resp.Body)
 	if err != nil {
 		return err
 	}
+
+	if got := hex.EncodeToString(hash.Sum(nil)); !strings.EqualFold(got, expectedSHA256) {
+		return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", filename, expectedSHA256, got)
+	}
+	fmt.Print(i18n.C.UpgradeChecksumVerified)
 
 	fmt.Printf(i18n.C.UpgradeExtracting, filename)
 	binaryPath, err := extractArchive(tempFile, tempDir)
@@ -198,21 +207,19 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		return err
 	}
 
-	// Create backup of current binary
-	backupFilename := fmt.Sprintf("vulncheck.backup.v%s.%s",
-		currentVersion,
-		time.Now().Format("20060102.150405"))
-	backupPath := filepath.Join(filepath.Dir(currentExe), backupFilename)
-	if err := copyFile(currentExe, backupPath); err != nil {
-		return fmt.Errorf("failed to create backup: %v", err)
-	}
-
-	fmt.Printf(i18n.C.UpgradeBackupCreated, backupPath)
-
-	// Replace current binary
 	fmt.Print(i18n.C.UpgradeInstalling)
 
 	if runtime.GOOS == "windows" {
+		// Create backup of current binary
+		backupFilename := fmt.Sprintf("vulncheck.backup.v%s.%s",
+			currentVersion,
+			time.Now().Format("20060102.150405"))
+		backupPath := filepath.Join(filepath.Dir(currentExe), backupFilename)
+		if err := copyFile(currentExe, backupPath); err != nil {
+			return fmt.Errorf("failed to create backup: %v", err)
+		}
+		fmt.Printf(i18n.C.UpgradeBackupCreated, backupPath)
+
 		// On Windows, use the atomic rename approach since file locking is different
 		tempBinary := currentExe + ".tmp"
 		if err := copyFile(binaryPath, tempBinary); err != nil {
@@ -235,17 +242,64 @@ func downloadAndInstall(downloadURL, filename, currentVersion string) error {
 		}
 
 		return nil
-	} else {
-		// On Unix systems, use a replacement script to avoid self-modification issues
-		if err := createReplacementScript(binaryPath, currentExe, backupPath); err != nil {
-			return fmt.Errorf("failed to create replacement script: %v", err)
-		}
-
-		// The script will handle the replacement and this process will exit
-		fmt.Print(i18n.C.UpgradeInitiated)
-		os.Exit(0)
 	}
 
+	// On Unix a running binary can be replaced by renaming over it: the
+	// process keeps its open inode, and the rename is atomic, so the target is
+	// either the old binary or the new one, never half-written. No backup is
+	// needed.
+	if err := replaceBinary(binaryPath, currentExe); err != nil {
+		return fmt.Errorf("failed to install new binary: %v", err)
+	}
+
+	return nil
+}
+
+// replaceBinary atomically replaces target with newBinary. It stages the copy
+// in target's directory so the final rename stays on one filesystem.
+func replaceBinary(newBinary, target string) error {
+	mode := os.FileMode(0o755)
+	if info, err := os.Stat(target); err == nil {
+		mode = info.Mode().Perm() | 0o100
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".vulncheck-upgrade-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		if removeErr := os.Remove(tmpPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			fmt.Fprintf(os.Stderr, "Warning: failed to remove temp binary: %v\n", removeErr)
+		}
+	}
+
+	in, err := os.Open(newBinary)
+	if err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	_, copyErr := io.Copy(tmp, in)
+	_ = in.Close()
+	if copyErr == nil {
+		copyErr = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr == nil {
+		copyErr = os.Chmod(tmpPath, mode)
+	}
+	if copyErr != nil {
+		cleanup()
+		return copyErr
+	}
+
+	if err := os.Rename(tmpPath, target); err != nil {
+		cleanup()
+		return err
+	}
 	return nil
 }
 
@@ -394,57 +448,95 @@ func extractTarGz(tarPath, destDir, binaryName string) (string, error) {
 	return "", fmt.Errorf("binary %s not found in tar.gz archive", binaryName)
 }
 
-func createReplacementScript(newBinaryPath, targetPath, backupPath string) error {
-	scriptPath := targetPath + ".upgrade.sh"
+// maxChecksumManifest caps the checksum manifest download.
+const maxChecksumManifest = 64 << 10
 
-	// Create a shell script that will replace the binary after this process exits
-	script := fmt.Sprintf(`#!/bin/bash
-set -e
-
-# Wait for the parent process to exit
-sleep 1
-
-# Function to restore backup on failure
-restore_backup() {
-    if [ -f "%s" ]; then
-        echo "🔄 Restoring backup..."
-        cp "%s" "%s" || {
-            echo "Critical: failed to restore backup" >&2
-            exit 1
-        }
-        rm -f "%s"
-    fi
+func checksumsAssetName(version string) string {
+	return fmt.Sprintf("vulncheck_%s_checksums.txt", version)
 }
 
-# Set trap to restore backup on any error
-trap restore_backup ERR
-
-echo "🔧 Finalizing binary replacement..."
-
-# Replace the binary
-cp "%s" "%s"
-chmod +x "%s"
-
-# Remove backup on success
-rm -f "%s"
-rm -f "%s"
-
-echo "✅ Successfully upgraded to new version!"
-`, backupPath, backupPath, targetPath, backupPath,
-		newBinaryPath, targetPath, targetPath,
-		backupPath, scriptPath)
-
-	if err := os.WriteFile(scriptPath, []byte(script), 0755); err != nil {
-		return fmt.Errorf("failed to write replacement script: %v", err)
-	}
-
-	// Execute the script in the background
-	if err := exec.Command("/bin/bash", scriptPath).Start(); err != nil {
-		if removeErr := os.Remove(scriptPath); removeErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to remove script file: %v\n", removeErr)
+func findAsset(release *Release, name string) (string, bool) {
+	for _, asset := range release.Assets {
+		if asset.Name == name {
+			return asset.BrowserDownloadURL, true
 		}
-		return fmt.Errorf("failed to start replacement script: %v", err)
+	}
+	return "", false
+}
+
+// parseChecksum finds filename's SHA-256 in a `shasum -a 256` manifest.
+func parseChecksum(manifest, filename string) (string, error) {
+	for _, line := range strings.Split(manifest, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		if strings.TrimPrefix(fields[1], "*") != filename {
+			continue
+		}
+		sum := strings.ToLower(fields[0])
+		if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
+			return "", fmt.Errorf("checksum for %s is not a valid SHA-256", filename)
+		}
+		return sum, nil
+	}
+	return "", fmt.Errorf("checksum manifest has no entry for %s", filename)
+}
+
+// fetchExpectedChecksum downloads the release's checksum manifest and returns
+// the SHA-256 for assetName. A release without a manifest can't be verified,
+// so it isn't installed.
+func fetchExpectedChecksum(release *Release, version, assetName string) (string, error) {
+	manifestURL, ok := findAsset(release, checksumsAssetName(version))
+	if !ok {
+		return "", fmt.Errorf("release %s has no checksum manifest, so it can't be verified; install it manually from https://github.com/vulncheck-oss/cli/releases/tag/%s", release.TagName, release.TagName)
 	}
 
+	resp, err := httpClient.Get(manifestURL)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to close response body: %v\n", closeErr)
+		}
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("checksum manifest download failed with status %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxChecksumManifest+1))
+	if err != nil {
+		return "", err
+	}
+	if len(body) > maxChecksumManifest {
+		return "", fmt.Errorf("checksum manifest is too large")
+	}
+
+	return parseChecksum(string(body), assetName)
+}
+
+// installRelease downloads this platform's archive from release, verifies it
+// against the release's checksum manifest and installs it.
+func installRelease(release *Release, version, currentVersion string) error {
+	assetName, err := utils.GetPlatformAssetName(version)
+	if err != nil {
+		return fmt.Errorf(i18n.C.UpgradePlatformAssetFailed, err)
+	}
+
+	downloadURL, ok := findAsset(release, assetName)
+	if !ok {
+		return fmt.Errorf(i18n.C.UpgradeAssetNotFound, assetName, release.TagName)
+	}
+
+	expected, err := fetchExpectedChecksum(release, version, assetName)
+	if err != nil {
+		return err
+	}
+
+	if err := downloadAndInstall(downloadURL, assetName, expected, currentVersion); err != nil {
+		return fmt.Errorf(i18n.C.UpgradeInstallFailed, err)
+	}
 	return nil
 }

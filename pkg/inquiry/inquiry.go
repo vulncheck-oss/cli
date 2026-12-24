@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -35,7 +39,15 @@ type Response struct {
 	Data      Inquiry `json:"data"`
 }
 
-var Port = ":8678"
+// Port is the loopback port the console posts the login callback to.
+var Port = "8678"
+
+// loopbackHosts are the only addresses the login listener binds. The console
+// posts to [::1]; 127.0.0.1 covers machines and dev setups that use IPv4.
+var loopbackHosts = []string{"127.0.0.1", "::1"}
+
+// maxCallbackBody caps the callback body; it only ever carries a hash or token.
+const maxCallbackBody = 4096
 
 func ListenForHash() (string, error) {
 	return ListenFor("inquiry", func(w http.ResponseWriter, r *http.Request, hash string) {
@@ -50,21 +62,45 @@ func ListenForToken() (string, error) {
 	})
 }
 
+// HashResult is the callback body. The console sends the value as "hash",
+// except for a denied request, which it sends as "token".
 type HashResult struct {
-	Hash string `json:"hash"`
+	Hash  string `json:"hash"`
+	Token string `json:"token"`
 }
 
-func ListenFor(path string, action func(http.ResponseWriter, *http.Request, string)) (string, error) {
-	var value string
-	done := make(chan bool)
+// allowedHost reports whether the Host header names the loopback listener,
+// which stops a DNS-rebound page from reaching it under another name.
+func allowedHost(host string) bool {
+	h, p, err := net.SplitHostPort(host)
+	if err != nil || p != Port {
+		return false
+	}
+	return h == "localhost" || slices.Contains(loopbackHosts, h)
+}
 
-	server := &http.Server{Addr: Port}
+// callbackHandler accepts one callback from the console. It only takes a JSON
+// POST from the console's own origin, so a page on another site can't plant a
+// value: the content type forces a CORS preflight, and the preflight only
+// allows the console.
+func callbackHandler(path string, action func(http.ResponseWriter, *http.Request, string), deliver func(string)) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/"+path, func(w http.ResponseWriter, r *http.Request) {
+		if !allowedHost(r.Host) {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 
-	http.HandleFunc("/"+path, func(w http.ResponseWriter, r *http.Request) {
+		origin := environment.Env.WEB
+		if origin == "" || r.Header.Get("Origin") != origin {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 
-		w.Header().Set("Access-Control-Allow-Origin", environment.Env.WEB)
+		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Vary", "Origin")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return
@@ -75,36 +111,82 @@ func ListenFor(path string, action func(http.ResponseWriter, *http.Request, stri
 			return
 		}
 
-		var result HashResult
+		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			http.Error(w, "Unsupported content type", http.StatusUnsupportedMediaType)
+			return
+		}
 
-		if err := json.NewDecoder(r.Body).Decode(&result); err != nil {
+		var result HashResult
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCallbackBody)).Decode(&result); err != nil {
 			http.Error(w, "Failed to decode request body", http.StatusBadRequest)
 			return
 		}
 
-		value = result.Hash
-		action(w, r, value)
-
-		w.WriteHeader(http.StatusOK)
-		done <- true
-	})
-
-	go func() {
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			fmt.Println(err)
+		value := result.Hash
+		if value == "" {
+			value = result.Token
 		}
-	}()
+		if value == "" {
+			http.Error(w, "Missing value", http.StatusBadRequest)
+			return
+		}
 
-	timer := time.AfterFunc(30*time.Second, func() {
-		Shutdown(server)
+		action(w, r, value)
+		w.WriteHeader(http.StatusOK)
+		deliver(value)
 	})
-	select {
-	case <-done:
-		timer.Stop()
-		Shutdown(server)
-	case <-timer.C:
-		Shutdown(server)
+	return mux
+}
+
+// listenLoopback binds Port on each loopback address. It succeeds if at least
+// one binds, since some machines have no IPv6 loopback.
+func listenLoopback() ([]net.Listener, error) {
+	var listeners []net.Listener
+	var errs []error
+	for _, h := range loopbackHosts {
+		ln, err := net.Listen("tcp", net.JoinHostPort(h, Port))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		listeners = append(listeners, ln)
 	}
+	if len(listeners) == 0 {
+		return nil, errors.Join(errs...)
+	}
+	return listeners, nil
+}
+
+func ListenFor(path string, action func(http.ResponseWriter, *http.Request, string)) (string, error) {
+	values := make(chan string, 1)
+	var once sync.Once
+	deliver := func(v string) {
+		once.Do(func() { values <- v })
+	}
+
+	listeners, err := listenLoopback()
+	if err != nil {
+		return "", err
+	}
+
+	server := &http.Server{
+		Handler:           callbackHandler(path, action, deliver),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	for _, ln := range listeners {
+		go func(ln net.Listener) {
+			if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				fmt.Println(err)
+			}
+		}(ln)
+	}
+
+	var value string
+	select {
+	case value = <-values:
+	case <-time.After(30 * time.Second):
+	}
+	Shutdown(server)
 
 	return value, nil
 }
@@ -172,14 +254,25 @@ func filterASCII(input string) string {
 	}, input)
 }
 
-// IsPortAvailable checks if a port is available by trying to listen on it
+// IsPortAvailable reports whether port is free on every loopback address the
+// login listener binds.
 func IsPortAvailable(port string) bool {
-	ln, err := net.Listen("tcp", port)
-
-	if err != nil {
-		return false
+	port = strings.TrimPrefix(port, ":")
+	for _, h := range loopbackHosts {
+		ln, err := net.Listen("tcp", net.JoinHostPort(h, port))
+		if err != nil {
+			if isAddrNotAvailable(err) {
+				continue
+			}
+			return false
+		}
+		_ = ln.Close()
 	}
-
-	_ = ln.Close()
 	return true
+}
+
+// isAddrNotAvailable reports whether a listen failed because the address
+// doesn't exist on this machine (e.g. no IPv6 loopback), not because it's taken.
+func isAddrNotAvailable(err error) bool {
+	return errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EAFNOSUPPORT)
 }
