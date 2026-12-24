@@ -81,18 +81,6 @@ func TestRoutes(t *testing.T) {
 			want: seen{method: "GET", path: "/v4/package/ecosystem/npm"},
 		},
 		{
-			name: "GetEcosystemBackup stays on the v1 route",
-			body: `{"_meta":{"timestamp":"t"},"data":{"ecosystem":"npm","generated_at":"g",` +
-				`"parts":[{"name":"n","filename":"f","url":"u","url_expires":"e","sha256":"abc","date_added":"d"}]}}`,
-			call: func(c *Client) (any, error) { return c.GetEcosystemBackup(ctx, "npm") },
-			want: seen{method: "GET", path: "/package-intel/v1/ecosystems/npm/backup"},
-			check: func(t *testing.T, resp any) {
-				r := resp.(*BackupResponse)
-				require.Len(t, r.Data.Parts, 1)
-				assert.Equal(t, "abc", r.Data.Parts[0].SHA256)
-			},
-		},
-		{
 			name: "BrowsePackages sends the ecosystem as a query parameter",
 			body: `{"_meta":{"timestamp":"t","ecosystem":"npm","total_documents":1,"limit":2,"next_cursor":"c2"},` +
 				`"data":[{"name":"lodash","version":"4.17.11","purl":["pkg:npm/lodash@4.17.11"],"extra":1}]}`,
@@ -254,12 +242,16 @@ func TestPathIDsRefuseDotSegments(t *testing.T) {
 		c, last := stub(t, http.StatusOK, `{}`)
 		_, err := c.GetEcosystem(ctx, id)
 		require.Error(t, err, id)
-		_, err = c.GetEcosystemBackup(ctx, id)
-		require.Error(t, err, id)
 		_, err = c.ListVulnerabilityPackages(ctx, id, ListVulnerabilityPackagesParams{})
 		require.Error(t, err, id)
 		assert.Equal(t, seen{}, last(), id)
 	}
+}
+
+// The backup service takes the catalog id, never an alias.
+func TestBackupFeed(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "redhat-packages", BackupFeed("redhat"))
 }
 
 func TestSendsTheClientsTokenAndUserAgent(t *testing.T) {

@@ -13,23 +13,21 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/config"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
 	"github.com/vulncheck-oss/cli/pkg/sdk"
+	pkgintel "github.com/vulncheck-oss/cli/pkg/sdk/packageintel"
 	"github.com/vulncheck-oss/cli/pkg/session"
 	"github.com/vulncheck-oss/cli/pkg/ui"
 	"github.com/vulncheck-oss/cli/pkg/utils"
 )
-
-// packageBackupSuffix ends the name of a Package Intelligence backup:
-// GET /v4/backup lists one {eco}-packages entry per ecosystem beside the
-// advisory feeds, for a token with Package Intelligence. No advisory feed
-// name ends in it.
-const packageBackupSuffix = "-packages"
 
 // packageBackup reports whether name is a Package Intelligence backup, and
 // its ecosystem. These are not advisory feeds: `ecosystems backup`
 // downloads them, so `backup advisory` neither lists, suggests nor fetches
 // them.
 func packageBackup(name string) (eco string, ok bool) {
-	eco, ok = strings.CutSuffix(name, packageBackupSuffix)
+	// GET /v4/backup lists one {eco}-packages entry per ecosystem beside the
+	// advisory feeds, for a token with Package Intelligence. No advisory feed
+	// name ends in the suffix.
+	eco, ok = strings.CutSuffix(name, pkgintel.BackupFeedSuffix)
 	return eco, ok && eco != ""
 }
 

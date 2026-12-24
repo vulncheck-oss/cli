@@ -26,12 +26,6 @@ import (
 // BasePath is the prefix of the Package Intelligence routes.
 const BasePath = "/v4/package"
 
-// v1BasePath is the API's former prefix, which the gateway still serves.
-// Only GetEcosystemBackup calls it: its v4 route, GET
-// /v4/backup/{eco}-packages, is another service with another response, and
-// it moves there in a follow-up.
-const v1BasePath = "/package-intel/v1"
-
 // ErrorCodeRoleRequired is the code a route answers with (HTTP 402) when the
 // token lacks the Package Intelligence entitlement.
 const ErrorCodeRoleRequired = "role_required"
@@ -73,12 +67,7 @@ type Meta struct {
 // body that does not decode is an error: a schema mismatch must not read as
 // an empty answer.
 func get[M, D any](ctx context.Context, c *Client, path string, query url.Values) (*Envelope[M, D], error) {
-	return getFrom[M, D](ctx, c, BasePath, path, query)
-}
-
-// getFrom is get under base instead of BasePath.
-func getFrom[M, D any](ctx context.Context, c *Client, base, path string, query url.Values) (*Envelope[M, D], error) {
-	path = base + path
+	path = BasePath + path
 	resp, err := c.send(ctx, http.MethodGet, path, query, nil)
 	if err != nil {
 		return nil, err
