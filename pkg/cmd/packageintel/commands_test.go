@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,13 +60,13 @@ func answer(body string) func(request) (int, string) {
 	return func(request) (int, string) { return http.StatusOK, body }
 }
 
-// catalog is an /ecosystems answer that covers npm and pypi.
+// catalog is a /v4/package/ecosystem answer that covers npm and pypi.
 const catalog = `{"_meta":{"timestamp":"t"},"data":[{"id":"npm","kind":"language","purl_types":["npm"]},{"id":"pypi","kind":"language","purl_types":["PyPI"]}]}`
 
-// withCatalog answers /ecosystems with catalog and the rest with respond.
+// withCatalog answers the catalog route with catalog and the rest with respond.
 func withCatalog(respond func(request) (int, string)) func(request) (int, string) {
 	return func(r request) (int, string) {
-		if r.path == "/package-intel/v1/ecosystems" {
+		if r.path == "/v4/package/ecosystem" {
 			return http.StatusOK, catalog
 		}
 		return respond(r)
@@ -108,6 +109,14 @@ func execute(t *testing.T, cmd *cobra.Command, mode output.Mode, args ...string)
 	return stdout.String(), stderr.String(), err
 }
 
+// root is a root that holds Commands, as the CLI's does.
+func root() *cobra.Command {
+	root := &cobra.Command{Use: "vulncheck"}
+	root.AddGroup(&cobra.Group{ID: GroupID, Title: "Package Intelligence Commands"})
+	root.AddCommand(Commands()...)
+	return root
+}
+
 func TestEveryRouteHasACommand(t *testing.T) {
 	t.Parallel()
 
@@ -121,15 +130,35 @@ func TestEveryRouteHasACommand(t *testing.T) {
 		{"files", "get"},
 		{"files", "batch"},
 		{"vulnerabilities", "packages"},
-		{"status"},
-		{"openapi"},
 	} {
-		cmd, rest, err := Command().Find(path)
+		cmd, rest, err := root().Find(path)
 		require.NoError(t, err, path)
 		assert.Empty(t, rest, path)
 		assert.Equal(t, path[len(path)-1], cmd.Name(), path)
 		assert.NotEmpty(t, cmd.Short, path)
 	}
+}
+
+// The ecosystems subcommands call different routes, so each one's help
+// names its own: the group's cannot, and a user reproducing one with curl
+// must not guess /v4/package/ecosystem/{eco}/packages, which v4 answers 404.
+func TestEcosystemsHelpNamesEachRoute(t *testing.T) {
+	t.Parallel()
+
+	for sub, route := range map[string]string{
+		"list":     "GET /v4/package/ecosystem",
+		"get":      "GET /v4/package/ecosystem/{eco}",
+		"packages": "GET /v4/package/list",
+		"backup":   "GET /package-intel/v1/ecosystems/{eco}/backup",
+	} {
+		cmd, _, err := root().Find([]string{"ecosystems", sub})
+		require.NoError(t, err, sub)
+		assert.Contains(t, cmd.Short+"\n"+cmd.Long, route, sub)
+	}
+
+	group, _, err := root().Find([]string{"ecosystems"})
+	require.NoError(t, err)
+	assert.NotContains(t, group.Short, "/v4/package/ecosystem")
 }
 
 func TestEcosystemsList(t *testing.T) {
@@ -140,7 +169,7 @@ func TestEcosystemsList(t *testing.T) {
 		api := newFakeAPI(t, answer(`{"_meta":{"timestamp":"t","total_documents":1},"data":[{"id":"debian","kind":"os"}]}`))
 		stdout, stderr, err := execute(t, ecosystemsList(api.connect), output.ModeJSON, "--kind", "os")
 		require.NoError(t, err)
-		assert.Equal(t, []request{{path: "/package-intel/v1/ecosystems", query: "kind=os"}}, api.requests())
+		assert.Equal(t, []request{{path: "/v4/package/ecosystem", query: "kind=os"}}, api.requests())
 		assert.JSONEq(t, `[{"id":"debian","kind":"os"}]`, stdout)
 		assert.Contains(t, stderr, "1 ecosystems")
 	})
@@ -172,11 +201,11 @@ func TestEcosystemIDs(t *testing.T) {
 		api := newFakeAPI(t, answer(`{"_meta":{},"data":{"id":"a/b"}}`))
 		_, _, err := execute(t, ecosystemsGet(api.connect), output.ModeJSON, "a/b")
 		require.NoError(t, err)
-		assert.Equal(t, "/package-intel/v1/ecosystems/a%2Fb", api.requests()[0].path)
+		assert.Equal(t, "/v4/package/ecosystem/a%2Fb", api.requests()[0].path)
 	})
 }
 
-// browsePage is one /ecosystems/{eco}/packages page.
+// browsePage is one /v4/package/list page.
 func browsePage(next string, truncated bool, names ...string) string {
 	rows := make([]string, 0, len(names))
 	for _, n := range names {
@@ -200,9 +229,27 @@ func TestEcosystemsPackages(t *testing.T) {
 			"--name", "openssl", "--release", "12", "--arch", "amd64", "--cve", "CVE-2023-0286",
 			"--updated-since", "2026-12-01T00:00:00Z", "--limit", "5")
 		require.NoError(t, err)
-		assert.Equal(t, "/package-intel/v1/ecosystems/debian/packages", api.requests()[0].path)
-		assert.Equal(t, "arch=amd64&cve=CVE-2023-0286&limit=5&name=openssl&release=12&updated_since=2026-12-01T00%3A00%3A00Z",
+		assert.Equal(t, "/v4/package/list", api.requests()[0].path)
+		assert.Equal(t, "arch=amd64&cve=CVE-2023-0286&ecosystem=debian&limit=5&name=openssl&release=12&updated_since=2026-12-01T00%3A00%3A00Z",
 			api.requests()[0].query)
+	})
+
+	t.Run("an empty ecosystem is refused without a request", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []string{"", " "} {
+			api := newFakeAPI(t, answer(browsePage("", false)))
+			_, _, err := execute(t, ecosystemsPackages(api.connect), output.ModeJSON, id)
+			require.Error(t, err, id)
+			assert.Empty(t, api.requests(), id)
+		}
+	})
+
+	t.Run("an alias is sent as the ecosystem parameter", func(t *testing.T) {
+		t.Parallel()
+		api := newFakeAPI(t, answer(browsePage("", false)))
+		_, _, err := execute(t, ecosystemsPackages(api.connect), output.ModeJSON, "rhel")
+		require.NoError(t, err)
+		assert.Equal(t, request{path: "/v4/package/list", query: "ecosystem=rhel"}, api.requests()[0])
 	})
 
 	t.Run("--all walks past a truncated empty page and --full counts every row", func(t *testing.T) {
@@ -213,12 +260,16 @@ func TestEcosystemsPackages(t *testing.T) {
 			"p3": browsePage("", false, "c"),
 		}
 		api := newFakeAPI(t, func(r request) (int, string) {
-			cursor := strings.TrimPrefix(r.query, "cursor=")
-			return http.StatusOK, pages[cursor]
+			q, _ := url.ParseQuery(r.query)
+			return http.StatusOK, pages[q.Get("cursor")]
 		})
 		stdout, stderr, err := execute(t, ecosystemsPackages(api.connect), output.ModeJSON, "npm", "--all", "--full")
 		require.NoError(t, err)
 		require.Len(t, api.requests(), 3)
+		for _, r := range api.requests() {
+			q, _ := url.ParseQuery(r.query)
+			assert.Equal(t, "npm", q.Get("ecosystem"), "every page names the ecosystem")
+		}
 
 		var got struct {
 			Meta struct {
@@ -285,6 +336,7 @@ func TestEcosystemsBackup(t *testing.T) {
 		cmd := ecosystemsBackup(api.connect, fakeDownload(map[string]string{"https://x/1": "one", "https://x/2": "two"}))
 		stdout, _, err := execute(t, cmd, output.ModeJSON, "npm", "--dir", dir)
 		require.NoError(t, err)
+		// The backup stays on its v1 route until /v4/backup/{eco}-packages.
 		assert.Equal(t, "/package-intel/v1/ecosystems/npm/backup", api.requests()[0].path)
 
 		for file, content := range map[string]string{"npm-records.jsonl.gz": "one", "npm-index.sqlite": "two"} {
@@ -754,30 +806,6 @@ func TestFilesBatch(t *testing.T) {
 	assert.Contains(t, api.requests()[1].body, `"hashes":["h1000"]`)
 	assert.Contains(t, stdout, `"total_submitted": 1001`)
 	assert.Contains(t, stdout, `"tiers": [`)
-}
-
-func TestStatus(t *testing.T) {
-	t.Parallel()
-
-	t.Run("a product that is down prints its body and warns", func(t *testing.T) {
-		t.Parallel()
-		api := newFakeAPI(t, func(request) (int, string) {
-			return http.StatusServiceUnavailable, `{"_meta":{"timestamp":"t"},"data":{"status":"down","degraded_by":["npm"],"datasets":[]}}`
-		})
-		stdout, stderr, err := execute(t, status(api.connect), output.ModeJSON)
-		require.NoError(t, err)
-		assert.Contains(t, stdout, `"status": "down"`)
-		assert.Contains(t, stderr, "Package Intelligence is down: npm")
-	})
-
-	t.Run("openapi prints the document", func(t *testing.T) {
-		t.Parallel()
-		api := newFakeAPI(t, answer(`{"openapi":"3.1.0"}`))
-		stdout, _, err := execute(t, openAPI(api.connect), output.ModeText)
-		require.NoError(t, err)
-		assert.JSONEq(t, `{"openapi":"3.1.0"}`, stdout)
-		assert.Equal(t, "/package-intel/v1/openapi.json", api.requests()[0].path)
-	})
 }
 
 func TestDistinct(t *testing.T) {

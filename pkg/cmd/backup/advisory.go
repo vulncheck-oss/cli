@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
@@ -16,6 +17,42 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/ui"
 	"github.com/vulncheck-oss/cli/pkg/utils"
 )
+
+// packageBackupSuffix ends the name of a Package Intelligence backup:
+// GET /v4/backup lists one {eco}-packages entry per ecosystem beside the
+// advisory feeds, for a token with Package Intelligence. No advisory feed
+// name ends in it.
+const packageBackupSuffix = "-packages"
+
+// packageBackup reports whether name is a Package Intelligence backup, and
+// its ecosystem. These are not advisory feeds: `ecosystems backup`
+// downloads them, so `backup advisory` neither lists, suggests nor fetches
+// them.
+func packageBackup(name string) (eco string, ok bool) {
+	eco, ok = strings.CutSuffix(name, packageBackupSuffix)
+	return eco, ok && eco != ""
+}
+
+// advisoryFeeds is the backups that are advisory feeds, in the API's order.
+func advisoryFeeds(backups []sdk.AdvisoryBackupMeta) []sdk.AdvisoryBackupMeta {
+	feeds := make([]sdk.AdvisoryBackupMeta, 0, len(backups))
+	for _, b := range backups {
+		if _, isPackage := packageBackup(b.Name); !isPackage {
+			feeds = append(feeds, b)
+		}
+	}
+	return feeds
+}
+
+// refusePackageBackup refuses a Package Intelligence backup name, pointing
+// to the command that downloads it.
+func refusePackageBackup(feed string) error {
+	if eco, ok := packageBackup(feed); ok {
+		return errs.Validation(i18n.C.BackupAdvisoryPackageBackup, feed).
+			WithHint(i18n.C.BackupAdvisoryPackageBackupHint, eco)
+	}
+	return nil
+}
 
 // validateFeed mirrors validateIndex for the v4 feed namespace. Unlike the
 // advisory query endpoint, /v4/backup/{feed} does return 404 for an unknown
@@ -31,7 +68,7 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 
 	var names []string
 	available := make(map[string]bool)
-	for _, f := range response.GetData() {
+	for _, f := range advisoryFeeds(response.GetData()) {
 		available[f.Name] = true
 		names = append(names, f.Name)
 	}
@@ -77,6 +114,9 @@ func validateFeed(ctx context.Context, feed string, interactive bool) (string, e
 // fetchAdvisoryBackup resolves a feed to its backup, retrying once against a
 // corrected feed name when the first attempt 404s.
 func fetchAdvisoryBackup(cmd *cobra.Command, feed string, interactive bool) (*sdk.AdvisoryBackup, string, error) {
+	if err := refusePackageBackup(feed); err != nil {
+		return nil, feed, err
+	}
 	client := session.ConnectWithContext(cmd.Context(), config.Token())
 
 	backup, err := client.GetAdvisoryBackup(feed)
@@ -154,13 +194,14 @@ func advisoryCommand() *cobra.Command {
 			if response == nil {
 				return errs.New(errs.KindInternal, "empty response from /v4/backup")
 			}
+			feeds := advisoryFeeds(response.GetData())
 
 			if r.IsJSON() {
-				return r.JSON(response.GetData())
+				return r.JSON(feeds)
 			}
 
-			r.Info(i18n.C.BackupAdvisoryListFull, len(response.GetData()))
-			return ui.AdvisoryBackupsList(response.GetData(), listView == "full")
+			r.Info(i18n.C.BackupAdvisoryListFull, len(feeds))
+			return ui.AdvisoryBackupsList(feeds, listView == "full")
 		},
 	}
 
