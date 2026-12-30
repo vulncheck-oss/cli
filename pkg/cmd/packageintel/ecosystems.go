@@ -5,9 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/vulncheck-oss/cli/internal/errs"
 	"github.com/vulncheck-oss/cli/internal/output"
 	"github.com/vulncheck-oss/cli/pkg/i18n"
+	"github.com/vulncheck-oss/cli/pkg/sdk"
 	pkgintel "github.com/vulncheck-oss/cli/pkg/sdk/packageintel"
 	"github.com/vulncheck-oss/cli/pkg/ui"
 )
@@ -179,7 +184,8 @@ func runBrowse(cmd *cobra.Command, connect connector, eco string, opts *browseOp
 type downloader func(ctx context.Context, r *output.Renderer, url, file string) error
 
 // download reports progress on stderr. It honours ctx and returns every
-// failure, so a cut-short part never reaches the sha256 check as a whole one.
+// failure, so a cut-short download never reaches the sha256 check as a
+// whole one.
 func download(ctx context.Context, r *output.Renderer, url, file string) error {
 	return ui.DownloadHeadless(ctx, url, file, r.Stderr())
 }
@@ -189,8 +195,9 @@ type backupOptions struct {
 	urls bool
 }
 
-// ecosystemsBackup is GET /package-intel/v1/ecosystems/{eco}/backup, then a
-// download of every part.
+// ecosystemsBackup is GET /v4/package/ecosystem/{eco}, to resolve an alias
+// to the catalog id, then GET /v4/backup/{id}-packages and a download of
+// its one file.
 func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 	opts := &backupOptions{}
 	cmd := &cobra.Command{
@@ -199,8 +206,8 @@ func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 		Long:  i18n.C.PackageIntelEcosystemsBackupLong,
 		Example: heredoc.Doc(`
 			$ vulncheck ecosystems backup npm
-			$ vulncheck ecosystems backup debian --dir ./data
-			$ vulncheck ecosystems backup pypi --urls
+			$ vulncheck ecosystems backup gem --dir ./gem-backup
+			$ vulncheck ecosystems backup rhel --urls
 		`),
 		Args: oneArg("ecosystem id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -208,15 +215,21 @@ func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			response, err := pkgintel.New(connect(ctx)).GetEcosystemBackup(ctx, args[0])
+			client := connect(ctx)
+			id, err := ecosystemID(ctx, client, args[0])
 			if err != nil {
-				return withHint(err)
+				return err
 			}
-			if opts.urls {
-				return emitData(cmd, response.Raw)
+			feed := pkgintel.BackupFeed(id)
+			backup, err := fetchBackup(client, id, feed)
+			if err != nil {
+				return err
 			}
 			r := output.FromCmd(cmd)
-			return downloadBackup(ctx, r, download, response.Data, opts.dir)
+			if opts.urls {
+				return r.JSON(backup.Raw)
+			}
+			return downloadBackup(ctx, r, download, id, feed, backup, opts.dir)
 		},
 	}
 	cmd.Flags().StringVar(&opts.dir, "dir", ".", i18n.C.PackageIntelFlagDir)
@@ -224,107 +237,130 @@ func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 	return cmd
 }
 
-// backupFile is one downloaded part, as the JSON output reports it.
-type backupFile struct {
-	Name   string `json:"name"`
-	File   string `json:"file"`
-	SHA256 string `json:"sha256"`
+// ecosystemID is eco's catalog id. The backup service takes no alias, so
+// rhel must become redhat before it names a backup; the catalog route
+// resolves aliases.
+func ecosystemID(ctx context.Context, client *sdk.Client, eco string) (string, error) {
+	response, err := pkgintel.New(client).GetEcosystem(ctx, eco)
+	if err != nil {
+		return "", withHint(err)
+	}
+	// The id names the backup and, failing the URL's, its file: it must be
+	// one path segment.
+	id := response.Data.ID
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
+		return "", errs.New(errs.KindInternal, "the API sent ecosystem id %q for %q", id, eco)
+	}
+	return id, nil
 }
 
-// downloadBackup downloads every part of backup into dir and checks each
-// against its sha256.
-func downloadBackup(ctx context.Context, r *output.Renderer, download downloader, backup pkgintel.Backup, dir string) error {
-	note(r, i18n.C.PackageIntelBackupInfo, backup.Ecosystem, len(backup.Parts), backup.GeneratedAt)
-	if len(backup.Parts) == 0 {
-		return errs.New(errs.KindInternal, "the API sent a %s backup with no parts", backup.Ecosystem)
-	}
-
-	targets, err := partFiles(dir, backup.Parts)
+// fetchBackup is GET /v4/backup/{feed}. The backup service is not a
+// /v4/package route: its 402, for a token without a Package Intelligence
+// subscription or trial, may carry no role_required code, and as the id is
+// known good by now, its 404 means the ecosystem cannot be browsed and so
+// has no backup. A backup that is not available is a not-found too, so the
+// command fails rather than print no URL.
+func fetchBackup(client *sdk.Client, id, feed string) (*sdk.AdvisoryBackup, error) {
+	backup, err := client.GetAdvisoryBackup(feed)
 	if err != nil {
+		var reqErr sdk.ReqError
+		if errors.As(err, &reqErr) && reqErr.StatusCode == http.StatusNotFound {
+			e := errs.Wrap(errs.KindNotFound, err, i18n.C.PackageIntelBackupNotFound, id, feed)
+			e.HTTPStatus = http.StatusNotFound
+			return nil, e.WithHint("%s", i18n.C.PackageIntelBackupListHint)
+		}
+		return nil, withHint(err)
+	}
+	if backup == nil {
+		return nil, errs.New(errs.KindInternal, "empty response from /v4/backup/%s", feed)
+	}
+	if !backup.Available {
+		return nil, errs.NotFound(i18n.C.PackageIntelBackupUnavailable, id)
+	}
+	if backup.URL == "" {
+		return nil, errs.New(errs.KindInternal, "no download url in the /v4/backup/%s response", feed)
+	}
+	return backup, nil
+}
+
+// backupResult is a downloaded backup, as the JSON output reports it.
+type backupResult struct {
+	Ecosystem string `json:"ecosystem"`
+	Feed      string `json:"feed"`
+	File      string `json:"file"`
+	SHA256    string `json:"sha256"`
+	// Checked is false when the API gave no sha256 to check against.
+	Checked bool `json:"checked"`
+}
+
+// downloadBackup downloads backup, the feed of ecosystem id, into dir and
+// checks it against its sha256.
+func downloadBackup(ctx context.Context, r *output.Renderer, download downloader, id, feed string, backup *sdk.AdvisoryBackup, dir string) error {
+	file := filepath.Join(dir, backupFileName(backup.URL, feed))
+	note(r, i18n.C.PackageIntelBackupFile, feed, file)
+	if err := fetchFile(ctx, r, download, backup.URL, backup.SHA256, file); err != nil {
 		return err
 	}
-	files := make([]backupFile, 0, len(backup.Parts))
-	checked := true
-	for i, part := range backup.Parts {
-		checked = checked && part.SHA256 != ""
-		note(r, i18n.C.PackageIntelBackupFile, targets[i])
-		if err := fetchPart(ctx, r, download, part, targets[i]); err != nil {
-			return err
-		}
-		files = append(files, backupFile{Name: part.Name, File: targets[i], SHA256: part.SHA256})
-	}
 
-	if r.IsJSON() {
-		return r.JSON(map[string]any{
-			"ecosystem":    backup.Ecosystem,
-			"generated_at": backup.GeneratedAt,
-			"files":        files,
-			"complete":     true,
-			"checked":      checked,
-		})
+	result := backupResult{
+		Ecosystem: id,
+		Feed:      feed,
+		File:      file,
+		SHA256:    backup.SHA256,
+		Checked:   backup.SHA256 != "",
 	}
-	if checked {
-		note(r, i18n.C.PackageIntelBackupComplete, len(files), dir)
+	if r.IsJSON() {
+		return r.JSON(result)
+	}
+	if result.Checked {
+		note(r, i18n.C.PackageIntelBackupComplete, file)
 	} else {
-		note(r, i18n.C.PackageIntelBackupDownloaded, len(files), dir)
+		note(r, i18n.C.PackageIntelBackupDownloaded, file)
 	}
 	return nil
 }
 
-// partFile is where a part downloads to: its file name, without any
-// directory the API sent, under dir.
-func partFile(dir, filename string) (string, error) {
-	base := filepath.Base(filename)
-	switch base {
-	case "", ".", "..", string(filepath.Separator):
-		return "", errs.New(errs.KindInternal, "the API sent a backup part with no file name (%q)", filename)
+// backupFileName is the file name of the signed url's path, without its
+// query string: gem-1796067326068993251.zip. A name that is empty or would
+// leave dir falls back to {feed}.zip.
+func backupFileName(signed, feed string) string {
+	fallback := feed + ".zip"
+	u, err := url.Parse(signed)
+	if err != nil {
+		return fallback
 	}
-	return filepath.Join(dir, base), nil
+	name := path.Base(u.Path)
+	// path.Base splits on / alone; the decoded path may hold a backslash,
+	// which Windows reads as a separator, or a name such as NUL. A leading
+	// dot would hide the file.
+	if strings.ContainsAny(name, `/\`) || !filepath.IsLocal(name) || strings.HasPrefix(name, ".") {
+		return fallback
+	}
+	return name
 }
 
-// partFiles is where each part downloads to. Two parts with one file name
-// would overwrite each other, so they fail before any download.
-func partFiles(dir string, parts []pkgintel.BackupPart) ([]string, error) {
-	files := make([]string, 0, len(parts))
-	seen := make(map[string]struct{}, len(parts))
-	for _, part := range parts {
-		file, err := partFile(dir, part.Filename)
-		if err != nil {
-			return nil, err
-		}
-		// Case-insensitive file systems hold A.gz and a.gz as one file.
-		key := strings.ToLower(file)
-		if _, dup := seen[key]; dup {
-			return nil, errs.New(errs.KindInternal, "the API sent two backup parts named %s", filepath.Base(file))
-		}
-		seen[key] = struct{}{}
-		files = append(files, file)
-	}
-	return files, nil
-}
-
-// fetchPart downloads part to a new temporary file beside file, checks its
-// sha256, and only then renames it to file. A bad part leaves file as it
-// was, and a link at file is replaced, never written through.
-func fetchPart(ctx context.Context, r *output.Renderer, download downloader, part pkgintel.BackupPart, file string) error {
+// fetchFile downloads src to a new temporary file beside file, checks it
+// against sha, and only then renames it to file. A bad download leaves file
+// as it was, and a link at file is replaced, never written through.
+func fetchFile(ctx context.Context, r *output.Renderer, download downloader, src, sha, file string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", filepath.Dir(file), err)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(file), "."+filepath.Base(file)+".*")
 	if err != nil {
-		return fmt.Errorf("downloading %s: %w", part.Name, err)
+		return fmt.Errorf("downloading %s: %w", file, err)
 	}
 	name := tmp.Name()
 	_ = tmp.Close()
 	defer func() { _ = os.Remove(name) }()
 
-	if err := download(ctx, r, part.URL, name); err != nil {
-		return fmt.Errorf("downloading %s: %w", part.Name, err)
+	if err := download(ctx, r, src, name); err != nil {
+		return fmt.Errorf("downloading %s: %w", file, err)
 	}
-	if part.SHA256 == "" {
+	if sha == "" {
 		r.Warn(i18n.C.PackageIntelBackupNoSHA256, file)
-	} else if err := checkSHA256(name, part.SHA256); err != nil {
-		return errs.New(errs.KindInternal, "%s: %v; %s is unchanged", part.Name, err, file)
+	} else if err := checkSHA256(name, sha); err != nil {
+		return errs.New(errs.KindInternal, "%v; %s is unchanged", err, file)
 	}
 	if err := os.Rename(name, file); err != nil {
 		return fmt.Errorf("saving %s: %w", file, err)

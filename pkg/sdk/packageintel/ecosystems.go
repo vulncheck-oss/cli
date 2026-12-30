@@ -35,7 +35,8 @@ type Features struct {
 	PackageLookup bool `json:"package_lookup"`
 	ReverseLookup bool `json:"reverse_lookup"`
 	Browse        bool `json:"browse"`
-	// Backup is whether the ecosystem's backup has a dataset to hand out.
+	// Backup is whether the ecosystem's backup, GET
+	// /v4/backup/{id}-packages, has a dataset to hand out.
 	Backup bool `json:"backup"`
 }
 
@@ -68,37 +69,18 @@ func (c *Client) GetEcosystem(ctx context.Context, eco string) (*Envelope[Meta, 
 	return get[Meta, Ecosystem](ctx, c, "/ecosystem/"+segment, nil)
 }
 
-// Backup is one dataset's offline copy.
-type Backup struct {
-	Ecosystem   string       `json:"ecosystem"`
-	GeneratedAt string       `json:"generated_at"`
-	Parts       []BackupPart `json:"parts"`
-}
+// BackupFeedSuffix ends the name under which GET /v4/backup/{feed}, the
+// backup service, serves an ecosystem's dataset. GET /v4/backup lists one
+// such backup per ecosystem beside the advisory feeds.
+const BackupFeedSuffix = "-packages"
 
-// BackupPart is one downloadable file of a backup.
-type BackupPart struct {
-	Name          string `json:"name"`
-	Filename      string `json:"filename"`
-	URL           string `json:"url"`
-	URLCloudFront string `json:"url_cloudfront,omitempty"`
-	URLExpires    string `json:"url_expires"`
-	SHA256        string `json:"sha256"`
-	DateAdded     string `json:"date_added"`
-}
-
-// BackupResponse is GET /package-intel/v1/ecosystems/{eco}/backup.
-type BackupResponse = Envelope[Meta, Backup]
-
-// GetEcosystemBackup returns signed download URLs for one ecosystem's
-// dataset. It still calls the v1 route; see v1BasePath.
-//
-// GET /package-intel/v1/ecosystems/{eco}/backup
-func (c *Client) GetEcosystemBackup(ctx context.Context, eco string) (*BackupResponse, error) {
-	segment, err := pathSegment("ecosystem", eco)
-	if err != nil {
-		return nil, err
-	}
-	return getFrom[Meta, Backup](ctx, c, v1BasePath, "/ecosystems/"+segment+"/backup", nil)
+// BackupFeed is the /v4/backup feed name of the ecosystem id: npm-packages
+// for npm. It takes the catalog id, as the backup service resolves no
+// alias: redhat-packages is a backup, rhel-packages a 404. GetEcosystem
+// resolves an alias to its id. sdk.Client.GetAdvisoryBackup fetches the
+// backup.
+func BackupFeed(id string) string {
+	return id + BackupFeedSuffix
 }
 
 // BrowsePackagesParams are the query parameters of GET /v4/package/list
