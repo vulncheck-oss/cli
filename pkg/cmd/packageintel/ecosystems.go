@@ -20,7 +20,8 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/ui"
 )
 
-// ecosystems is the group for the /ecosystems routes.
+// ecosystems is the group for the catalog, GET /v4/package/ecosystem, and
+// for one ecosystem's dataset.
 func ecosystems(connect connector, download downloader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ecosystems <command>",
@@ -35,15 +36,15 @@ func ecosystems(connect connector, download downloader) *cobra.Command {
 	return cmd
 }
 
-// ecosystemsList is GET /ecosystems.
+// ecosystemsList is GET /v4/package/ecosystem.
 func ecosystemsList(connect connector) *cobra.Command {
 	var kind string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: i18n.C.PackageIntelEcosystemsListShort,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel ecosystems list
-			$ vulncheck package-intel ecosystems list --kind os
+			$ vulncheck ecosystems list
+			$ vulncheck ecosystems list --kind os
 		`),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -68,12 +69,12 @@ func ecosystemsList(connect connector) *cobra.Command {
 	return cmd
 }
 
-// ecosystemsGet is GET /ecosystems/{eco}.
+// ecosystemsGet is GET /v4/package/ecosystem/{eco}.
 func ecosystemsGet(connect connector) *cobra.Command {
 	return &cobra.Command{
 		Use:     "get <ecosystem>",
 		Short:   i18n.C.PackageIntelEcosystemsGetShort,
-		Example: "  $ vulncheck package-intel ecosystems get debian",
+		Example: "  $ vulncheck ecosystems get debian",
 		Args:    oneArg("ecosystem id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := pathID("an ecosystem id such as debian", args[0]); err != nil {
@@ -103,19 +104,19 @@ func (o *browseOptions) validate() error {
 	)
 }
 
-// ecosystemsPackages is GET /ecosystems/{eco}/packages.
+// ecosystemsPackages is GET /v4/package/list?ecosystem={eco}.
 func ecosystemsPackages(connect connector) *cobra.Command {
 	opts := &browseOptions{}
 	cmd := &cobra.Command{
 		Use:   "packages <ecosystem>",
 		Short: i18n.C.PackageIntelEcosystemsPackagesShort,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel ecosystems packages npm --name lodash
-			$ vulncheck package-intel ecosystems packages debian --release 12 --cve CVE-2023-0286 --all
+			$ vulncheck ecosystems packages npm --name lodash
+			$ vulncheck ecosystems packages debian --release 12 --cve CVE-2023-0286 --all
 		`),
 		Args: oneArg("ecosystem id"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := pathID("an ecosystem id such as debian", args[0]); err != nil {
+			if err := requiredID("an ecosystem id such as debian", args[0]); err != nil {
 				return err
 			}
 			if err := opts.validate(); err != nil {
@@ -188,8 +189,8 @@ type backupOptions struct {
 	urls bool
 }
 
-// ecosystemsBackup is GET /ecosystems/{eco}/backup, then a download of every
-// part.
+// ecosystemsBackup is GET /package-intel/v1/ecosystems/{eco}/backup, then a
+// download of every part.
 func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 	opts := &backupOptions{}
 	cmd := &cobra.Command{
@@ -197,9 +198,9 @@ func ecosystemsBackup(connect connector, download downloader) *cobra.Command {
 		Short: i18n.C.PackageIntelEcosystemsBackupShort,
 		Long:  i18n.C.PackageIntelEcosystemsBackupLong,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel ecosystems backup npm
-			$ vulncheck package-intel ecosystems backup debian --dir ./data
-			$ vulncheck package-intel ecosystems backup pypi --urls
+			$ vulncheck ecosystems backup npm
+			$ vulncheck ecosystems backup debian --dir ./data
+			$ vulncheck ecosystems backup pypi --urls
 		`),
 		Args: oneArg("ecosystem id"),
 		RunE: func(cmd *cobra.Command, args []string) error {

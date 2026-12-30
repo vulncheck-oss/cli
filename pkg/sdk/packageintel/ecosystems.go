@@ -2,6 +2,7 @@ package packageintel
 
 import (
 	"context"
+	"errors"
 	"net/url"
 )
 
@@ -34,8 +35,7 @@ type Features struct {
 	PackageLookup bool `json:"package_lookup"`
 	ReverseLookup bool `json:"reverse_lookup"`
 	Browse        bool `json:"browse"`
-	// Backup is whether GET /ecosystems/{eco}/backup has a dataset to hand
-	// out.
+	// Backup is whether the ecosystem's backup has a dataset to hand out.
 	Backup bool `json:"backup"`
 }
 
@@ -51,29 +51,21 @@ type Release struct {
 // ListEcosystems lists the catalog. An empty kind lists both kinds. Any
 // token may read the catalog.
 //
-// GET /package-intel/v1/ecosystems
+// GET /v4/package/ecosystem
 func (c *Client) ListEcosystems(ctx context.Context, kind EcosystemKind) (*Envelope[Meta, []Ecosystem], error) {
 	q := query{}.set("kind", string(kind))
-	return get[Meta, []Ecosystem](ctx, c, "/ecosystems", url.Values(q))
+	return get[Meta, []Ecosystem](ctx, c, "/ecosystem", url.Values(q))
 }
 
 // GetEcosystem returns one catalog entry by id or alias.
 //
-// GET /package-intel/v1/ecosystems/{eco}
+// GET /v4/package/ecosystem/{eco}
 func (c *Client) GetEcosystem(ctx context.Context, eco string) (*Envelope[Meta, Ecosystem], error) {
-	path, err := ecosystemPath(eco)
+	segment, err := pathSegment("ecosystem", eco)
 	if err != nil {
 		return nil, err
 	}
-	return get[Meta, Ecosystem](ctx, c, path, nil)
-}
-
-func ecosystemPath(eco string) (string, error) {
-	segment, err := pathSegment("ecosystem", eco)
-	if err != nil {
-		return "", err
-	}
-	return "/ecosystems/" + segment, nil
+	return get[Meta, Ecosystem](ctx, c, "/ecosystem/"+segment, nil)
 }
 
 // Backup is one dataset's offline copy.
@@ -94,23 +86,24 @@ type BackupPart struct {
 	DateAdded     string `json:"date_added"`
 }
 
-// BackupResponse is GET /ecosystems/{eco}/backup.
+// BackupResponse is GET /package-intel/v1/ecosystems/{eco}/backup.
 type BackupResponse = Envelope[Meta, Backup]
 
 // GetEcosystemBackup returns signed download URLs for one ecosystem's
-// dataset.
+// dataset. It still calls the v1 route; see v1BasePath.
 //
 // GET /package-intel/v1/ecosystems/{eco}/backup
 func (c *Client) GetEcosystemBackup(ctx context.Context, eco string) (*BackupResponse, error) {
-	path, err := ecosystemPath(eco)
+	segment, err := pathSegment("ecosystem", eco)
 	if err != nil {
 		return nil, err
 	}
-	return get[Meta, Backup](ctx, c, path+"/backup", nil)
+	return getFrom[Meta, Backup](ctx, c, v1BasePath, "/ecosystems/"+segment+"/backup", nil)
 }
 
-// BrowsePackagesParams are the query parameters of
-// GET /ecosystems/{eco}/packages. A zero value is not sent.
+// BrowsePackagesParams are the query parameters of GET /v4/package/list
+// besides the ecosystem, which BrowsePackages takes on its own. A zero value
+// is not sent.
 type BrowsePackagesParams struct {
 	Cursor    string
 	Limit     int
@@ -123,8 +116,9 @@ type BrowsePackagesParams struct {
 	UpdatedSince string
 }
 
-func (p BrowsePackagesParams) values() url.Values {
+func (p BrowsePackagesParams) values(eco string) url.Values {
 	return url.Values(query{}.
+		set("ecosystem", eco).
 		set("cursor", p.Cursor).
 		setInt("limit", p.Limit).
 		set("name", p.Name).
@@ -135,7 +129,7 @@ func (p BrowsePackagesParams) values() url.Values {
 		set("updated_since", p.UpdatedSince))
 }
 
-// BrowseMeta is the _meta of GET /ecosystems/{eco}/packages.
+// BrowseMeta is the _meta of GET /v4/package/list.
 type BrowseMeta struct {
 	Timestamp      string `json:"timestamp"`
 	Ecosystem      string `json:"ecosystem"`
@@ -176,16 +170,20 @@ type StoredVulnerability struct {
 	Subscription string `json:"subscription,omitempty"`
 }
 
-// BrowsePageResponse is one page of GET /ecosystems/{eco}/packages.
+// BrowsePageResponse is one page of GET /v4/package/list.
 type BrowsePageResponse = Envelope[BrowseMeta, []StoredPackage]
 
-// BrowsePackages pages through one ecosystem's stored packages.
+// errNoEcosystem refuses a browse without an ecosystem. The API requires
+// one, and an empty value is not sent at all.
+var errNoEcosystem = errors.New("packageintel: an ecosystem is required")
+
+// BrowsePackages pages through one ecosystem's stored packages. eco is an
+// ecosystem id or alias, sent as the ecosystem query parameter.
 //
-// GET /package-intel/v1/ecosystems/{eco}/packages
+// GET /v4/package/list?ecosystem={eco}
 func (c *Client) BrowsePackages(ctx context.Context, eco string, p BrowsePackagesParams) (*BrowsePageResponse, error) {
-	path, err := ecosystemPath(eco)
-	if err != nil {
-		return nil, err
+	if eco == "" {
+		return nil, errNoEcosystem
 	}
-	return get[BrowseMeta, []StoredPackage](ctx, c, path+"/packages", p.values())
+	return get[BrowseMeta, []StoredPackage](ctx, c, "/list", p.values(eco))
 }

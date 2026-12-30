@@ -1,7 +1,7 @@
-// Package packageintel is a client for the Package Intelligence API
-// (/package-intel/v1). Its methods are the API's operations and its types
-// are the API's schemas, under the names the served OpenAPI document gives
-// them: ListVulnerabilityPackages is listVulnerabilityPackages, Artifact is
+// Package packageintel is a client for the Package Intelligence API, the
+// /v4/package routes. Its methods are the API's operations and its types
+// are the API's schemas, under the names the OpenAPI document gives them:
+// ListVulnerabilityPackages is listVulnerabilityPackages, Artifact is
 // Artifact.
 //
 // A parameter the API takes as a comma-separated list is a []string here and
@@ -23,9 +23,14 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/sdk"
 )
 
-// BasePath is the API's prefix. It sits beside /v3 and carries its own
-// version.
-const BasePath = "/package-intel/v1"
+// BasePath is the prefix of the Package Intelligence routes.
+const BasePath = "/v4/package"
+
+// v1BasePath is the API's former prefix, which the gateway still serves.
+// Only GetEcosystemBackup calls it: its v4 route, GET
+// /v4/backup/{eco}-packages, is another service with another response, and
+// it moves there in a follow-up.
+const v1BasePath = "/package-intel/v1"
 
 // ErrorCodeRoleRequired is the code a route answers with (HTTP 402) when the
 // token lacks the Package Intelligence entitlement.
@@ -46,8 +51,8 @@ func New(c *sdk.Client) *Client {
 	return &Client{sdk: c}
 }
 
-// Envelope is the body every route but /openapi.json answers with: the
-// time the API took, a route-specific _meta and the data.
+// Envelope is the body every route answers with: the time the API took, a
+// route-specific _meta and the data.
 type Envelope[M, D any] struct {
 	Benchmark float64 `json:"_benchmark"`
 	Meta      M       `json:"_meta"`
@@ -68,6 +73,12 @@ type Meta struct {
 // body that does not decode is an error: a schema mismatch must not read as
 // an empty answer.
 func get[M, D any](ctx context.Context, c *Client, path string, query url.Values) (*Envelope[M, D], error) {
+	return getFrom[M, D](ctx, c, BasePath, path, query)
+}
+
+// getFrom is get under base instead of BasePath.
+func getFrom[M, D any](ctx context.Context, c *Client, base, path string, query url.Values) (*Envelope[M, D], error) {
+	path = base + path
 	resp, err := c.send(ctx, http.MethodGet, path, query, nil)
 	if err != nil {
 		return nil, err
@@ -80,6 +91,7 @@ func get[M, D any](ctx context.Context, c *Client, path string, query url.Values
 
 // post sends body as JSON to POST {BasePath}{path} and decodes the envelope.
 func post[M, D any](ctx context.Context, c *Client, path string, body any) (*Envelope[M, D], error) {
+	path = BasePath + path
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("encoding %s request: %w", path, err)
@@ -94,9 +106,10 @@ func post[M, D any](ctx context.Context, c *Client, path string, body any) (*Env
 	return decode[M, D](resp, path)
 }
 
-// send sends one request and returns the response whatever its status.
+// send sends one request to path, the full path under the base URL, and
+// returns the response whatever its status.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.sdk.GetUrl()+BasePath+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.sdk.GetUrl()+path, body)
 	if err != nil {
 		return nil, err
 	}

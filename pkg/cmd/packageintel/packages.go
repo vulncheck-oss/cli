@@ -31,7 +31,7 @@ var hashAlgorithms = []string{
 	string(pkgintel.HashAlgorithmBLAKE2b256),
 }
 
-// packages is the group for the /packages routes.
+// packages is the group for GET /v4/package and its batch.
 func packages(connect connector) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "packages <command>",
@@ -75,7 +75,7 @@ func (o *packagesGetOptions) params(input string) pkgintel.GetPackageParams {
 	return p
 }
 
-// packagesGet is GET /packages.
+// packagesGet is GET /v4/package.
 func packagesGet(connect connector) *cobra.Command {
 	opts := &packagesGetOptions{}
 	cmd := &cobra.Command{
@@ -83,9 +83,9 @@ func packagesGet(connect connector) *cobra.Command {
 		Short: i18n.C.PackageIntelPackagesGetShort,
 		Long:  i18n.C.PackageIntelPackagesGetLong,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel packages get pkg:npm/lodash@4.17.20
-			$ vulncheck package-intel packages get "pkg:deb/debian/openssl@3.0.11-1~deb12u2?distro=debian-12" --status all
-			$ vulncheck package-intel packages get 5d3e2b7b3a4f1c... --algorithm sha256
+			$ vulncheck packages get pkg:npm/lodash@4.17.20
+			$ vulncheck packages get "pkg:deb/debian/openssl@3.0.11-1~deb12u2?distro=debian-12" --status all
+			$ vulncheck packages get 5d3e2b7b3a4f1c... --algorithm sha256
 		`),
 		Args: oneArg("purl or hash"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -155,7 +155,7 @@ type packagesBatchOptions struct {
 	full         bool
 }
 
-// packagesBatch is POST /packages/batch, as many times as the inputs need.
+// packagesBatch is POST /v4/package/batch, as many times as the inputs need.
 func packagesBatch(connect connector) *cobra.Command {
 	opts := &packagesBatchOptions{}
 	cmd := &cobra.Command{
@@ -163,9 +163,9 @@ func packagesBatch(connect connector) *cobra.Command {
 		Short: i18n.C.PackageIntelPackagesBatchShort,
 		Long:  i18n.C.PackageIntelPackagesBatchLong,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel packages batch pkg:npm/lodash@4.17.20 pkg:pypi/django@4.2.0
-			$ vulncheck package-intel packages batch --from-file purls.txt --full
-			$ syft dir:. -o purls | vulncheck package-intel packages batch
+			$ vulncheck packages batch pkg:npm/lodash@4.17.20 pkg:pypi/django@4.2.0
+			$ vulncheck packages batch --from-file purls.txt --full
+			$ syft dir:. -o purls | vulncheck packages batch
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := checkOneOf("--algorithm", opts.algorithm, hashAlgorithms...); err != nil {

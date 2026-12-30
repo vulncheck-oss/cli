@@ -13,7 +13,7 @@ import (
 	pkgintel "github.com/vulncheck-oss/cli/pkg/sdk/packageintel"
 )
 
-// files is the group for the /files routes.
+// files is the group for the /v4/package/file routes.
 func files(connect connector) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "files <command>",
@@ -68,7 +68,7 @@ func (o *filesGetOptions) params() pkgintel.GetFilesParams {
 	}
 }
 
-// filesGet is GET /files.
+// filesGet is GET /v4/package/file.
 func filesGet(connect connector) *cobra.Command {
 	opts := &filesGetOptions{}
 	cmd := &cobra.Command{
@@ -76,9 +76,9 @@ func filesGet(connect connector) *cobra.Command {
 		Short: i18n.C.PackageIntelFilesGetShort,
 		Long:  i18n.C.PackageIntelFilesGetLong,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel files get --hash 2a1e5b0c...
-			$ vulncheck package-intel files get --purl pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1
-			$ vulncheck package-intel files get --cve CVE-2021-44228 --all
+			$ vulncheck files get --hash 2a1e5b0c...
+			$ vulncheck files get --purl pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1
+			$ vulncheck files get --cve CVE-2021-44228 --all
 		`),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -152,15 +152,15 @@ type filesBatchOptions struct {
 	full     bool
 }
 
-// filesBatch is POST /files/batch, as many times as the hashes need.
+// filesBatch is POST /v4/package/file/batch, as many times as the hashes need.
 func filesBatch(connect connector) *cobra.Command {
 	opts := &filesBatchOptions{}
 	cmd := &cobra.Command{
 		Use:   "batch [hash...]",
 		Short: i18n.C.PackageIntelFilesBatchShort,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel files batch 2a1e5b0c... 9f86d081...
-			$ find . -type f -exec sha256sum {} + | cut -d' ' -f1 | vulncheck package-intel files batch --full
+			$ vulncheck files batch 2a1e5b0c... 9f86d081...
+			$ find . -type f -exec sha256sum {} + | cut -d' ' -f1 | vulncheck files batch --full
 		`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			hashes, err := batch.CollectInputs(args, opts.fromFile, stdinIfPiped())

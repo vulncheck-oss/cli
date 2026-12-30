@@ -118,6 +118,10 @@ func NewCmdRoot() *cobra.Command {
 		ID:    "core",
 		Title: "Core Commands",
 	})
+	cmd.AddGroup(&cobra.Group{
+		ID:    packageintel.GroupID,
+		Title: "Package Intelligence Commands",
+	})
 
 	cmd.AddCommand(version.Command())
 	cmd.AddCommand(about.Command())
@@ -132,7 +136,7 @@ func NewCmdRoot() *cobra.Command {
 	cmd.AddCommand(backup.Command())
 	cmd.AddCommand(cpe.Command())
 	cmd.AddCommand(purl.Command())
-	cmd.AddCommand(packageintel.Command())
+	cmd.AddCommand(packageintel.Commands()...)
 	cmd.AddCommand(scan.Command())
 	cmd.AddCommand(rule.Command())
 	cmd.AddCommand(tag.Command())

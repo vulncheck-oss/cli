@@ -88,12 +88,16 @@ func (q *queries) add(r *http.Request) {
 func TestCommandStructure(t *testing.T) {
 	t.Parallel()
 
-	cmd := Command()
-	assert.Equal(t, "package-intel", cmd.Name())
-	assert.Empty(t, cmd.Aliases)
-	assert.False(t, cmd.Hidden)
+	var names []string
+	for _, cmd := range Commands() {
+		names = append(names, cmd.Name())
+		assert.Equal(t, GroupID, cmd.GroupID, cmd.Name())
+		assert.Empty(t, cmd.Aliases, cmd.Name())
+		assert.False(t, cmd.Hidden, cmd.Name())
+	}
+	assert.Equal(t, []string{"ecosystems", "packages", "files", "vulnerabilities"}, names)
 
-	sub, rest, err := cmd.Find([]string{"vulnerabilities", "packages"})
+	sub, rest, err := root().Find([]string{"vulnerabilities", "packages"})
 	require.NoError(t, err)
 	assert.Empty(t, rest)
 	assert.Equal(t, "packages", sub.Name())
@@ -179,7 +183,7 @@ func TestFlagsReachTheWire(t *testing.T) {
 				_, _ = fmt.Fprint(w, page("", log4jRow))
 			}, append([]string{"CVE-2021-44228"}, tt.args...)...)
 			require.NoError(t, err)
-			assert.Equal(t, "/package-intel/v1/vulnerabilities/CVE-2021-44228/packages", gotPath)
+			assert.Equal(t, "/v4/package/vulnerability/CVE-2021-44228", gotPath)
 			assert.Equal(t, tt.wantQuery, gotQuery)
 		})
 	}

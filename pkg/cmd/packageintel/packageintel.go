@@ -1,8 +1,9 @@
-// Package packageintel holds the package-intel commands, on the Package
-// Intelligence API (/package-intel/v1).
+// Package packageintel holds the Package Intelligence commands, on the
+// /v4/package routes. They sit at the root, in their own help group.
 //
-// The commands mirror the API's routes: `package-intel vulnerabilities
-// packages <id>` is GET /package-intel/v1/vulnerabilities/{id}/packages.
+// Each command is one route: `vulnerabilities packages <id>` is
+// GET /v4/package/vulnerability/{id}, and `ecosystems packages <eco>` is
+// GET /v4/package/list?ecosystem={eco}.
 package packageintel
 
 import (
@@ -25,24 +26,26 @@ import (
 	"github.com/vulncheck-oss/cli/pkg/session"
 )
 
-// Command returns the package-intel command group.
-func Command() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "package-intel <command>",
-		Short: i18n.C.PackageIntelShort,
-	}
-	cmd.AddCommand(
+// GroupID is the root's help group for these commands. The root must
+// declare it, as cobra refuses a command in a group its parent lacks.
+const GroupID = "packageintel"
+
+// Commands returns the Package Intelligence commands for the root:
+// ecosystems, packages, files and vulnerabilities, each in GroupID.
+func Commands() []*cobra.Command {
+	cmds := []*cobra.Command{
 		ecosystems(connect, download),
 		packages(connect),
 		files(connect),
 		vulnerabilities(),
-		status(connect),
-		openAPI(connect),
-	)
-	return cmd
+	}
+	for _, cmd := range cmds {
+		cmd.GroupID = GroupID
+	}
+	return cmds
 }
 
-// vulnerabilities is the group for the /vulnerabilities routes.
+// vulnerabilities is the group for GET /v4/package/vulnerability/{id}.
 func vulnerabilities() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vulnerabilities <command>",
@@ -117,10 +120,10 @@ func vulnerabilityPackages(connect connector) *cobra.Command {
 		Short: i18n.C.PackageIntelVulnerabilityPackagesShort,
 		Long:  i18n.C.PackageIntelVulnerabilityPackagesLong,
 		Example: heredoc.Doc(`
-			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228
-			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228 --ecosystem maven --all
-			$ vulncheck package-intel vulnerabilities packages CVE-2023-0286 --ecosystem debian --release 12 --binary
-			$ vulncheck package-intel vulnerabilities packages CVE-2021-44228 --status all --full
+			$ vulncheck vulnerabilities packages CVE-2021-44228
+			$ vulncheck vulnerabilities packages CVE-2021-44228 --ecosystem maven --all
+			$ vulncheck vulnerabilities packages CVE-2023-0286 --ecosystem debian --release 12 --binary
+			$ vulncheck vulnerabilities packages CVE-2021-44228 --status all --full
 		`),
 		// One CVE per call. cobra's default would accept a second one and drop it.
 		Args: func(cmd *cobra.Command, args []string) error {

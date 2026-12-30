@@ -66,7 +66,7 @@ func TestRoutes(t *testing.T) {
 				`"features":{"package_lookup":true,"reverse_lookup":true,"browse":true},"entitled":true,` +
 				`"releases":[{"id":"12","distro":"debian-12"}]}]}`,
 			call: func(c *Client) (any, error) { return c.ListEcosystems(ctx, EcosystemKindOS) },
-			want: seen{method: "GET", path: "/package-intel/v1/ecosystems", query: "kind=os"},
+			want: seen{method: "GET", path: "/v4/package/ecosystem", query: "kind=os"},
 			check: func(t *testing.T, resp any) {
 				r := resp.(*Envelope[Meta, []Ecosystem])
 				require.Len(t, r.Data, 1)
@@ -78,10 +78,10 @@ func TestRoutes(t *testing.T) {
 			name: "GetEcosystem",
 			body: `{"_meta":{"timestamp":"t"},"data":{"id":"npm","kind":"language"}}`,
 			call: func(c *Client) (any, error) { return c.GetEcosystem(ctx, "npm") },
-			want: seen{method: "GET", path: "/package-intel/v1/ecosystems/npm"},
+			want: seen{method: "GET", path: "/v4/package/ecosystem/npm"},
 		},
 		{
-			name: "GetEcosystemBackup",
+			name: "GetEcosystemBackup stays on the v1 route",
 			body: `{"_meta":{"timestamp":"t"},"data":{"ecosystem":"npm","generated_at":"g",` +
 				`"parts":[{"name":"n","filename":"f","url":"u","url_expires":"e","sha256":"abc","date_added":"d"}]}}`,
 			call: func(c *Client) (any, error) { return c.GetEcosystemBackup(ctx, "npm") },
@@ -93,13 +93,13 @@ func TestRoutes(t *testing.T) {
 			},
 		},
 		{
-			name: "BrowsePackages",
+			name: "BrowsePackages sends the ecosystem as a query parameter",
 			body: `{"_meta":{"timestamp":"t","ecosystem":"npm","total_documents":1,"limit":2,"next_cursor":"c2"},` +
 				`"data":[{"name":"lodash","version":"4.17.11","purl":["pkg:npm/lodash@4.17.11"],"extra":1}]}`,
 			call: func(c *Client) (any, error) {
 				return c.BrowsePackages(ctx, "npm", BrowsePackagesParams{Limit: 2, CVE: "CVE-2019-10744"})
 			},
-			want: seen{method: "GET", path: "/package-intel/v1/ecosystems/npm/packages", query: "cve=CVE-2019-10744&limit=2"},
+			want: seen{method: "GET", path: "/v4/package/list", query: "cve=CVE-2019-10744&ecosystem=npm&limit=2"},
 			check: func(t *testing.T, resp any) {
 				r := resp.(*BrowsePageResponse)
 				assert.Equal(t, "c2", r.Meta.NextCursor)
@@ -118,7 +118,7 @@ func TestRoutes(t *testing.T) {
 					Entitlements: []string{"ubuntu-pro", "freexian-elts"},
 				})
 			},
-			want: seen{method: "GET", path: "/package-intel/v1/packages",
+			want: seen{method: "GET", path: "/v4/package",
 				query: "entitlements=ubuntu-pro%2Cfreexian-elts&purl=pkg%3Anpm%2Flodash%404.17.11&status=affected%2Cfixed"},
 			check: func(t *testing.T, resp any) {
 				r := resp.(*PackageLookupResponse)
@@ -138,7 +138,7 @@ func TestRoutes(t *testing.T) {
 					Entitlements: []string{"ubuntu-pro", "freexian-elts"},
 				})
 			},
-			want: seen{method: "POST", path: "/package-intel/v1/packages/batch", contentType: "application/json",
+			want: seen{method: "POST", path: "/v4/package/batch", contentType: "application/json",
 				body: `{"purls":["pkg:npm/lodash@4.17.11","pkg:npm/nope@1"],"status":"all","entitlements":"ubuntu-pro,freexian-elts"}`},
 			check: func(t *testing.T, resp any) {
 				assert.Equal(t, []string{"pkg:npm/nope@1"}, resp.(*PackageBatchResponse).Meta.Unmatched)
@@ -150,7 +150,7 @@ func TestRoutes(t *testing.T) {
 			call: func(c *Client) (any, error) {
 				return c.GetFiles(ctx, GetFilesParams{CVE: "CVE-2021-44228", Tier: []string{"fix-commit", "distro-patch"}})
 			},
-			want: seen{method: "GET", path: "/package-intel/v1/files", query: "cve=CVE-2021-44228&tier=fix-commit%2Cdistro-patch"},
+			want: seen{method: "GET", path: "/v4/package/file", query: "cve=CVE-2021-44228&tier=fix-commit%2Cdistro-patch"},
 			check: func(t *testing.T, resp any) {
 				r := resp.(*FileLookupResponse)
 				require.Len(t, r.Data, 1)
@@ -161,7 +161,7 @@ func TestRoutes(t *testing.T) {
 			name: "BatchFiles sends [] for no hashes",
 			body: `{"_meta":{"timestamp":"t","tiers":[],"unmatched":[]},"data":[]}`,
 			call: func(c *Client) (any, error) { return c.BatchFiles(ctx, FileBatchRequest{}) },
-			want: seen{method: "POST", path: "/package-intel/v1/files/batch", contentType: "application/json", body: `{"hashes":[]}`},
+			want: seen{method: "POST", path: "/v4/package/file/batch", contentType: "application/json", body: `{"hashes":[]}`},
 		},
 		{
 			name: "BatchFiles sends tier as one string",
@@ -169,7 +169,7 @@ func TestRoutes(t *testing.T) {
 			call: func(c *Client) (any, error) {
 				return c.BatchFiles(ctx, FileBatchRequest{Hashes: []string{"a"}, Tier: []string{"fix-commit", "distro-patch"}})
 			},
-			want: seen{method: "POST", path: "/package-intel/v1/files/batch", contentType: "application/json",
+			want: seen{method: "POST", path: "/v4/package/file/batch", contentType: "application/json",
 				body: `{"hashes":["a"],"tier":"fix-commit,distro-patch"}`},
 		},
 		{
@@ -184,7 +184,7 @@ func TestRoutes(t *testing.T) {
 					Cursor:    "abc",
 				})
 			},
-			want: seen{method: "GET", path: "/package-intel/v1/vulnerabilities/CVE-2021-44228/packages",
+			want: seen{method: "GET", path: "/v4/package/vulnerability/CVE-2021-44228",
 				query: "binary=true&cursor=abc&ecosystem=maven%2Cpypi&limit=5&status=all"},
 			check: func(t *testing.T, resp any) {
 				r := resp.(*ReverseLookupResponse)
@@ -205,19 +205,15 @@ func TestRoutes(t *testing.T) {
 			call: func(c *Client) (any, error) {
 				return c.ListVulnerabilityPackages(ctx, "CVE-1/../../x?y", ListVulnerabilityPackagesParams{})
 			},
-			want: seen{method: "GET", path: "/package-intel/v1/vulnerabilities/CVE-1%2F..%2F..%2Fx%3Fy/packages"},
+			want: seen{method: "GET", path: "/v4/package/vulnerability/CVE-1%2F..%2F..%2Fx%3Fy"},
 		},
 		{
-			name: "GetStatus",
-			body: `{"_meta":{"timestamp":"t"},"data":{"status":"degraded","degraded_by":["npm"],` +
-				`"datasets":[{"ecosystem":"npm","status":"stale","unavailable_modes":["browse"]}]}}`,
-			call: func(c *Client) (any, error) { return c.GetStatus(ctx) },
-			want: seen{method: "GET", path: "/package-intel/v1/status"},
-			check: func(t *testing.T, resp any) {
-				r := resp.(*Envelope[Meta, Status])
-				assert.Equal(t, ProductHealthDegraded, r.Data.Status)
-				assert.Equal(t, []DatasetStatus{{Ecosystem: "npm", Status: DatasetHealthStale, UnavailableModes: []string{"browse"}}}, r.Data.Datasets)
+			name: "BrowsePackages escapes the ecosystem into one query value",
+			body: `{"_meta":{"timestamp":"t","ecosystem":"npm","total_documents":0,"limit":100},"data":[]}`,
+			call: func(c *Client) (any, error) {
+				return c.BrowsePackages(ctx, "a/../b&c=d", BrowsePackagesParams{})
 			},
+			want: seen{method: "GET", path: "/v4/package/list", query: "ecosystem=a%2F..%2Fb%26c%3Dd"},
 		},
 	}
 
@@ -240,32 +236,30 @@ func TestRoutes(t *testing.T) {
 	}
 }
 
-func TestGetStatusDown(t *testing.T) {
+// The API requires an ecosystem, and an empty one would not be sent at all.
+func TestBrowsePackagesRefusesNoEcosystem(t *testing.T) {
 	t.Parallel()
-	c, _ := stub(t, http.StatusServiceUnavailable,
-		`{"_meta":{"timestamp":"t"},"data":{"status":"down","degraded_by":["catalog"],"datasets":[]}}`)
-	r, err := c.GetStatus(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, ProductHealthDown, r.Data.Status)
-	assert.Equal(t, []string{"catalog"}, r.Data.DegradedBy)
+	c, last := stub(t, http.StatusOK, `{}`)
+	_, err := c.BrowsePackages(context.Background(), "", BrowsePackagesParams{})
+	require.ErrorIs(t, err, errNoEcosystem)
+	assert.Equal(t, seen{}, last(), "no request is sent")
 }
 
-func TestGetStatusDownWithoutABody(t *testing.T) {
+// An id that is still a path segment refuses the dot segments a proxy would
+// clean into another route, without a request.
+func TestPathIDsRefuseDotSegments(t *testing.T) {
 	t.Parallel()
-	c, _ := stub(t, http.StatusServiceUnavailable, `<html>503 Service Unavailable</html>`)
-	_, err := c.GetStatus(context.Background())
-	var reqErr sdk.ReqError
-	require.ErrorAs(t, err, &reqErr)
-	assert.Equal(t, http.StatusServiceUnavailable, reqErr.StatusCode)
-}
-
-func TestGetOpenAPI(t *testing.T) {
-	t.Parallel()
-	c, last := stub(t, http.StatusOK, `{"openapi":"3.1.0"}`)
-	doc, err := c.GetOpenAPI(context.Background())
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"openapi":"3.1.0"}`, string(doc))
-	assert.Equal(t, "/package-intel/v1/openapi.json", last().path)
+	ctx := context.Background()
+	for _, id := range []string{"", ".", ".."} {
+		c, last := stub(t, http.StatusOK, `{}`)
+		_, err := c.GetEcosystem(ctx, id)
+		require.Error(t, err, id)
+		_, err = c.GetEcosystemBackup(ctx, id)
+		require.Error(t, err, id)
+		_, err = c.ListVulnerabilityPackages(ctx, id, ListVulnerabilityPackagesParams{})
+		require.Error(t, err, id)
+		assert.Equal(t, seen{}, last(), id)
+	}
 }
 
 func TestSendsTheClientsTokenAndUserAgent(t *testing.T) {
@@ -292,7 +286,7 @@ func TestErrors(t *testing.T) {
 		t.Parallel()
 		c, _ := stub(t, http.StatusOK, `<html>gateway</html>`)
 		_, err := c.ListVulnerabilityPackages(ctx, "CVE-2021-44228", ListVulnerabilityPackagesParams{})
-		require.ErrorContains(t, err, "decoding /vulnerabilities/CVE-2021-44228/packages response")
+		require.ErrorContains(t, err, "decoding /v4/package/vulnerability/CVE-2021-44228 response")
 	})
 
 	t.Run("a 401 is sdk.ErrorUnauthorized", func(t *testing.T) {
@@ -313,7 +307,7 @@ func TestErrors(t *testing.T) {
 			`{"error":true,"errors":["\"GHSA-x\" is not a CVE id"],"code":"id_invalid","details":{"id":"GHSA-x"}}`, "id_invalid"},
 		"an unindexed CVE is a 404 not_found": {http.StatusNotFound,
 			`{"error":true,"errors":["no vulnerability CVE-1999-0001"],"code":"not_found"}`, "not_found"},
-		"a status down is an error on any other route": {http.StatusServiceUnavailable,
+		"a 503 is an error": {http.StatusServiceUnavailable,
 			`{"error":true,"errors":["unavailable"],"code":"dataset_unavailable"}`, "dataset_unavailable"},
 	}
 	for name, tc := range cases {

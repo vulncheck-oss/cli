@@ -124,7 +124,7 @@ func TestMetaErrorKeepsAnExplicitErrorsArray(t *testing.T) {
 	}
 }
 
-// The /package-intel/v1 body is the v3 shape plus a machine-readable code.
+// The Package Intelligence (/v4/package) body is the v3 shape plus a machine-readable code.
 // Code is kept beside the messages; bodies without one leave it empty.
 func TestMetaErrorDecodesTheCode(t *testing.T) {
 	t.Parallel()
@@ -132,10 +132,10 @@ func TestMetaErrorDecodesTheCode(t *testing.T) {
 		body string
 		want string
 	}{
-		"package-intel role_required":           {`{"error":true,"errors":["the Package Intelligence role is required"],"code":"role_required"}`, "role_required"},
-		"package-intel id_invalid with details": {`{"error":true,"errors":["not a CVE id"],"code":"id_invalid","details":{"id":"x"}}`, "id_invalid"},
-		"v3 shape has no code":                  {`{"error":true,"errors":["unauthorized"]}`, ""},
-		"v4 string shape has no code":           {`{"error":"feed not found"}`, ""},
+		"package role_required":           {`{"error":true,"errors":["the Package Intelligence role is required"],"code":"role_required"}`, "role_required"},
+		"package id_invalid with details": {`{"error":true,"errors":["not a CVE id"],"code":"id_invalid","details":{"id":"x"}}`, "id_invalid"},
+		"v3 shape has no code":            {`{"error":true,"errors":["unauthorized"]}`, ""},
+		"v4 string shape has no code":     {`{"error":"feed not found"}`, ""},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

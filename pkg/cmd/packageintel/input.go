@@ -31,6 +31,15 @@ func pathID(what, id string) error {
 	return nil
 }
 
+// requiredID refuses an empty id. An id sent as a query parameter cannot
+// reach another route, but an empty one is not sent at all.
+func requiredID(what, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return errs.Validation("expected %s, got %q", what, id)
+	}
+	return nil
+}
+
 // checkLimit refuses a --limit the API would refuse. 0 is unset.
 func checkLimit(limit int) error {
 	if limit < 0 || limit > maxLimit {
