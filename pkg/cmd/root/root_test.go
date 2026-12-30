@@ -124,8 +124,6 @@ func Test_PackageIntelVulnerabilityPackagesCommand(t *testing.T) {
 // The Package Intelligence commands are in their own help group, and the
 // package-intel group they replace is gone.
 func Test_PackageIntelHelpGroup(t *testing.T) {
-	t.Parallel()
-
 	root := NewCmdRoot()
 	require.True(t, root.ContainsGroup(packageintel.GroupID))
 
